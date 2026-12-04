@@ -1,10 +1,11 @@
 ---
 id: TASK-59
 title: Auto-type by pasting through the clipboard (Settings choice, off by default)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-04T12:23:04Z'
-updated_date: '2026-12-04T14:51:53Z'
+updated_date: '2026-12-04T16:28:37Z'
 labels:
   - autotype
   - clipboard
@@ -55,6 +56,21 @@ Keep the paste steps apart (save, write, paste key, wait for the read, restore),
 - [ ] #4 New user-facing strings exist in en, uk and de (src/i18n/translations.ts)
 - [ ] #5 After changes to focus, dialogs or screen reader announcements: release exe rebuilt and `just smoke` passes (ask the user before running it)
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Prototype first (scratchpad, not committed): the same Win32 calls as planned for the app: a hidden owner window, a full save of the clipboard, the four marks and CF_UNICODETEXT with delayed rendering, Ctrl+V through SendInput, a log of every WM_RENDERFORMAT (time after Ctrl+V, the requesting window's class and process), clipboard sequence numbers before and after the render and after reads of synthesized formats, the restore. Run it first without the keyboard in a private window station (format order, sequence numbers), then, with the user's permission, against real windows to measure the read signal and the margin. Decide between the signal and a fixed wait; record the numbers in the notes.
+2. Backend, new module src-tauri/src/paste.rs. Pure part: the method from the settings ("type" or "paste"; anything else types); whether to paste (method paste, and for an encrypted snippet only while copying encrypted snippets is allowed); the text as UTF-16 with CR LF; the terminal list (window classes of PuTTY, KiTTY, mintty and PuTTY's siblings); the plan of the formats to save (synthesized ones skipped; GDI, owner-display and private handle formats count as "cannot save"; a size limit).
+3. Windows part: a worker thread with a message-only window that owns the clipboard during a paste and answers WM_RENDERFORMAT. Separate steps: check the target (foreground window class, integrity level), wait until Shift, Ctrl, Alt and Windows are released, save (all readable formats; type instead when the save is incomplete, too large, marked secret, except the app's own restored content, or the clipboard stays busy) and write (four marks, then CF_UNICODETEXT with delayed rendering) in one opening of the clipboard, press Ctrl+V (SendInput), wait for the read plus a margin or the time limit, restore (only while the app's window still owns the clipboard: the four marks and the saved formats; an empty clipboard stays empty), erase the saved copy and the text. TASK-51 can add its Enter between the wait and the restore.
+4. Failures after the window hid play the Windows error sound (TASK-42): nobody reads in time (restore, sound), Ctrl+V refused, target run as administrator (sound, clipboard untouched). A restore that fails after pasting an encrypted snippet hands the copy to TASK-58's clearing (SecretCopies gets a way to clear a copy already in the clipboard: same retries, done at quit).
+5. Reuse from secret_clipboard.rs instead of copying: SECRET_MARKS and the Win32 helpers (format ids, global memory blocks, erasing), Timing, and the private window station of the tests (moved to a test helper both modules use).
+6. commands.rs: autotype_snippet_inner gets the method and encrypted_copy_allowed, decides after reading the snippet, and types when the paste answers "type instead"; the Tauri command reads the settings and uses the paste worker kept in AppState. settings.rs: autotype_method, default "type" (also for files without it).
+7. Frontend: Settings type; settings dialog: select "Auto-type method" first in the Auto-type group, with a hint about encrypted snippets; the delay hint says it is for typing; F1 row for Shift+Enter; strings in en, uk, de; tests.
+8. Rust tests: the pure logic; the Win32 save, write, render and restore in the private window station, with a reader thread standing in for the target program (exact text with CR LF, the marks, previous text, image, files, custom formats and an empty clipboard put back, a copy made in between kept, marked content and a busy clipboard leading to typing, time limit leading to a restore and a failure); routing tests in commands.rs.
+9. Smoke script: Tab stop of the new select; paste mode: a plain snippet pasted into the home window, the clipboard put back (a custom format, and an empty clipboard); a marked clipboard leads to typing with the clipboard unchanged; an encrypted snippet with copying allowed is pasted and the clipboard put back.
+10. Docs: CHANGELOG [Unreleased], README (en, uk, de), SECURITY.md, CLAUDE.md, DEVELOPMENT.md. Checks: npm run test:all, npm run lint, just format and cargo fmt --check, release build, just smoke (user's permission), checklist for the user's manual check (AC 10), final exe to C:\5-quicksnippets\real_db\.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
