@@ -31,6 +31,7 @@ Sensitive snippets can be encrypted locally with AES-256-GCM so that only you �
 - **Instant access** — global hotkey shows the window from any application
 - **Fast search** — fuzzy search filters your snippets as you type, even when you type in the wrong keyboard layout
 - **Encrypted snippets** — protect sensitive content with a password (AES-256-GCM encryption, keys never leave your device)
+- **Clipboard protection for encrypted snippets** — an encrypted snippet copied with `Enter` is kept out of Windows clipboard history (`Win+V`) and the cloud clipboard, and is cleared from the clipboard after 1 minute; change the time or turn the clearing off in Settings
 - **Fully keyboard-driven** — every action has a shortcut; mouse is optional
 - **Screen reader support** — built for NVDA, JAWS, and Windows Narrator from day one
 - **Portable** — no installer, no `AppData`, and nothing in the registry unless you turn on "Start with Windows"; the whole app lives in one folder
@@ -94,6 +95,8 @@ Give it a short, memorable title — that's what you search by. Paste or type th
 
 Typed the title in the wrong keyboard layout? The search also reads your query as typed on the same keys in each other keyboard layout installed in Windows. For example, `іуфкср`, typed with the Ukrainian layout on the keys of `search`, still finds "search". These results come after the snippets that your query finds as typed. The search box keeps the letters you typed, and screen readers read them as typed; the keyboard layout itself does not change.
 
+For an encrypted snippet, **Enter** first asks for its password. The decrypted text then goes to the clipboard with marks that keep it out of Windows clipboard history (`Win+V`) and the cloud clipboard, and QuickSnippets clears it 1 minute later, or as it quits if you quit it sooner. Only that copy is cleared: if you or another program copy something else in the meantime, it stays. You can change the time or turn the clearing off in Settings, in the Clipboard group. Plain snippets are copied as before: they go to clipboard history and are never cleared.
+
 Alternatively, press **Shift+Enter** (instead of **Enter**) to auto-type the snippet directly into the previously active window — without using the clipboard. The window hides, focus returns to the target app, and the text is typed character by character.
 
 The QuickSnippets window hides automatically when you switch away.
@@ -114,6 +117,7 @@ Your privacy is paramount. QuickSnippets is designed to keep your snippets on yo
 - **PBKDF2 key derivation** — passwords are stretched with PBKDF2-HMAC-SHA256 at 600,000 iterations (the current OWASP minimum for this algorithm) to resist brute-force attacks
 - **Snippets from older versions keep working** — snippets encrypted by version 0.2.1 or earlier (100,000 iterations) still open, and each one is re-encrypted with the stronger setting the first time you copy or auto-type it with its password
 - **Unique salt and nonce** — every encryption uses random values, so the same snippet encrypted twice produces different ciphertexts
+- **Clipboard history and clearing** — when you copy an encrypted snippet with Enter, its decrypted text is marked so that Windows keeps it out of clipboard history and the cloud clipboard; clipboard managers that respect the same Windows marks skip it too. QuickSnippets clears it from the clipboard after 1 minute by default, or as it quits if you quit it sooner, but only while the clipboard still holds that copy
 - **Local storage only** — your database (`snippets.db`) and settings (`settings.json`) live in the `quick-snippets-data` folder next to the executable; no cloud, no telemetry, no sync
 - **No AppData, registry only for autostart** — QuickSnippets keeps nothing in AppData directories. It changes the Windows registry only when you turn "Start with Windows" on or off. Turning it on writes the usual autostart entry for your user account and the on/off mark that Task Manager shows for it; turning it off removes both
 - **Portable** — copy your entire QuickSnippets folder to back up or migrate everything
@@ -139,6 +143,7 @@ Your privacy is paramount. QuickSnippets is designed to keep your snippets on yo
 - **Timing attacks**: Password verification is not constant-time; use strong passwords
 - **Brute-force at UI**: There is no rate limiting on password attempts; only physical security protects against local attacks
 - **Device security**: If someone gains access to your device while QuickSnippets is running, they can potentially decrypt snippets by watching memory or clipboard
+- **Clipboard**: Until it is cleared, the decrypted text of an encrypted snippet copied with Enter is in the clipboard, where any program you run can read it, and clipboard managers that ignore the Windows marks may save it. Auto-type (`Shift+Enter`) does not use the clipboard at all
 
 For complete details on the security model, threat assessment, and responsible disclosure process, see [SECURITY.md](SECURITY.md).
 
@@ -193,7 +198,7 @@ For complete details on the security model, threat assessment, and responsible d
 
 ## Settings
 
-Open Settings with **Ctrl+,** or via the tray menu. The settings are in three groups, listed below in the order of the dialog. Theme and language change as soon as you pick them, so you can try them out. **Save** (or **Ctrl+Enter**) keeps all changes; **Cancel**, **Esc** or a click outside the dialog brings back the theme and language you had and drops the other changes. The app version is shown at the bottom of the dialog, and screen readers read it after the dialog title.
+Open Settings with **Ctrl+,** or via the tray menu. The settings are in four groups, listed below in the order of the dialog. Theme and language change as soon as you pick them, so you can try them out. **Save** (or **Ctrl+Enter**) keeps all changes; **Cancel**, **Esc** or a click outside the dialog brings back the theme and language you had and drops the other changes. The app version is shown at the bottom of the dialog, and screen readers read it after the dialog title.
 
 ### Appearance and language
 
@@ -205,6 +210,10 @@ Open Settings with **Ctrl+,** or via the tray menu. The settings are in three gr
 - **Start with Windows**: start QuickSnippets when you sign in to Windows. Takes effect the next time you sign in. If Windows does not allow the change (for example, a policy or security software blocks it), the settings dialog stays open and says so under the setting: the setting keeps its previous value, and your other changes are saved.
 - **Start minimized to the tray**: at startup only the tray icon appears. Takes effect at the next start; open the window with **Ctrl+Alt+Space**.
 - **Ask before closing the app**: Alt+F4 and the window's close button ask for confirmation first. **Esc** only hides the window, and **Quit** in the tray menu closes the app without asking.
+
+### Clipboard
+
+- **Clear the clipboard after copying an encrypted snippet**: Never, After 30 seconds, After 1 minute (default) or After 5 minutes. Applies to encrypted snippets copied with **Enter**: when the time is up, QuickSnippets empties the clipboard, but only if it still holds that copy; anything you or another program copied in the meantime is left alone. If you quit QuickSnippets before the time is up, it clears the copy as it quits. Plain snippets are never cleared.
 
 ### Auto-type
 

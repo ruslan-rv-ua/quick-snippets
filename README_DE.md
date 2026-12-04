@@ -25,6 +25,7 @@ Vertrauliche Schnipsel können lokal mit AES-256-GCM verschlüsselt werden, soda
 - **Sofortiger Zugriff** — globaler Hotkey zeigt das Fenster aus jeder Anwendung
 - **Schnelle Suche** — unscharfe Suche (Fuzzy Search) filtert Ihre Schnipsel während der Eingabe, auch wenn Sie im falschen Tastaturlayout tippen
 - **Verschlüsselte Schnipsel** — schützen Sie vertrauliche Inhalte mit einem Passwort (AES-256-GCM-Verschlüsselung; der Schlüssel wird mit PBKDF2-HMAC-SHA256 und 600.000 Iterationen aus dem Passwort abgeleitet; Schlüssel verlassen nie Ihr Gerät)
+- **Schutz der Zwischenablage für verschlüsselte Schnipsel** — ein mit `Enter` kopierter verschlüsselter Schnipsel landet weder im Zwischenablageverlauf von Windows (`Win+V`) noch in der Cloud-Zwischenablage und wird nach 1 Minute aus der Zwischenablage entfernt; die Zeit lässt sich in den Einstellungen ändern oder das Leeren ausschalten
 - **Vollständige Tastatursteuerung** — jede Aktion hat ein Tastenkürzel; die Maus ist optional
 - **Screenreader-Unterstützung** — entwickelt für NVDA, JAWS und Windows Narrator
 - **Portabel** — kein Installer, kein `AppData` und keine Registry-Einträge, solange „Mit Windows starten“ aus ist; die gesamte App befindet sich in einem Ordner
@@ -88,6 +89,8 @@ Geben Sie ihm einen kurzen, einprägsamen Titel — danach werden Sie suchen. F�
 
 Den Titel im falschen Tastaturlayout getippt? Die Suche liest Ihre Eingabe auch so, als wäre sie auf denselben Tasten in jedem anderen in Windows installierten Tastaturlayout getippt. Ist zum Beispiel auch das englische Layout (USA) installiert, findet `yoo`, im deutschen Layout auf den Tasten von `zoo` getippt, trotzdem „zoo“; ebenso findet `іуфкср`, im ukrainischen Layout auf den Tasten von `search` getippt, „search“. Solche Treffer stehen nach den Schnipseln, die Ihre Eingabe so findet, wie Sie sie getippt haben. Das Suchfeld behält die getippten Zeichen, und Screenreader lesen sie so vor, wie Sie sie getippt haben; das Tastaturlayout selbst ändert sich nicht.
 
+Bei einem verschlüsselten Schnipsel fragt **Enter** zuerst nach dem Passwort. Der entschlüsselte Text kommt dann mit Markierungen in die Zwischenablage, durch die Windows ihn nicht in den Zwischenablageverlauf (`Win+V`) aufnimmt und nicht mit anderen Geräten synchronisiert. QuickSnippets entfernt ihn nach 1 Minute wieder aus der Zwischenablage, oder beim Beenden, falls Sie die App früher beenden. Geleert wird nur diese Kopie: Kopieren Sie oder ein anderes Programm in der Zwischenzeit etwas anderes, bleibt es erhalten. Die Zeit lässt sich in den Einstellungen in der Gruppe „Zwischenablage“ ändern, dort lässt sich das Leeren auch ausschalten. Unverschlüsselte Schnipsel werden wie bisher kopiert, landen im Zwischenablageverlauf und werden nie geleert.
+
 Alternativ können Sie **Umschalt+Enter** (statt **Enter**) drücken, um den Schnipsel direkt in das zuvor aktive Fenster einzutippen — ohne Zwischenablage. Das Fenster wird ausgeblendet, der Fokus kehrt zur Zielanwendung zurück, und der Text wird Zeichen für Zeichen eingegeben.
 
 Das QuickSnippets-Fenster blendet sich automatisch aus, wenn Sie zu einer anderen Anwendung wechseln.
@@ -146,7 +149,7 @@ Das Anwendungssymbol befindet sich im System-Tray. Klicken Sie mit der rechten M
 
 ## Einstellungen
 
-Öffnen Sie die Einstellungen mit **Strg+,** oder über das Tray-Menü. Die Einstellungen sind in drei Gruppen aufgeteilt; unten stehen sie in derselben Reihenfolge wie im Dialog. Design und Sprache ändern sich sofort bei der Auswahl, sodass Sie sie ausprobieren können. **Speichern** (oder **Strg+Enter**) übernimmt alle Änderungen; **Abbrechen**, **Esc** oder ein Klick neben den Dialog stellt das vorherige Design und die vorherige Sprache wieder her und verwirft die übrigen Änderungen. Unten im Dialog steht die Programmversion; Screenreader lesen sie nach dem Dialogtitel vor.
+Öffnen Sie die Einstellungen mit **Strg+,** oder über das Tray-Menü. Die Einstellungen sind in vier Gruppen aufgeteilt; unten stehen sie in derselben Reihenfolge wie im Dialog. Design und Sprache ändern sich sofort bei der Auswahl, sodass Sie sie ausprobieren können. **Speichern** (oder **Strg+Enter**) übernimmt alle Änderungen; **Abbrechen**, **Esc** oder ein Klick neben den Dialog stellt das vorherige Design und die vorherige Sprache wieder her und verwirft die übrigen Änderungen. Unten im Dialog steht die Programmversion; Screenreader lesen sie nach dem Dialogtitel vor.
 
 ### Darstellung und Sprache
 
@@ -158,6 +161,10 @@ Das Anwendungssymbol befindet sich im System-Tray. Klicken Sie mit der rechten M
 - **Mit Windows starten**: QuickSnippets startet bei der Anmeldung bei Windows. Gilt ab der nächsten Anmeldung. Lässt Windows die Änderung nicht zu (zum Beispiel, weil eine Richtlinie oder Sicherheitssoftware sie blockiert), bleibt der Einstellungsdialog offen und meldet das unter der Einstellung: Die Einstellung behält ihren bisherigen Wert, Ihre anderen Änderungen werden gespeichert.
 - **Minimiert im Infobereich starten**: Beim Start ist nur das Symbol im Infobereich zu sehen. Gilt ab dem nächsten Start; das Fenster öffnet sich mit **Strg+Alt+Space**.
 - **Vor dem Beenden nachfragen**: Alt+F4 und die Schließen-Schaltfläche des Fensters fragen zuerst nach. **Esc** blendet das Fenster nur aus, und **Beenden** im Tray-Menü schließt die App ohne Nachfrage.
+
+### Zwischenablage
+
+- **Zwischenablage nach dem Kopieren eines verschlüsselten Snippets leeren**: Nie, Nach 30 Sekunden, Nach 1 Minute (Standard) oder Nach 5 Minuten. Gilt für verschlüsselte Schnipsel, die mit **Enter** kopiert wurden: Ist die Zeit um, leert QuickSnippets die Zwischenablage, aber nur, wenn sie noch diese Kopie enthält; was Sie oder ein anderes Programm in der Zwischenzeit kopiert haben, bleibt erhalten. Beenden Sie QuickSnippets vorher, entfernt es die Kopie beim Beenden. Unverschlüsselte Schnipsel werden nie geleert.
 
 ### Automatisch tippen
 
