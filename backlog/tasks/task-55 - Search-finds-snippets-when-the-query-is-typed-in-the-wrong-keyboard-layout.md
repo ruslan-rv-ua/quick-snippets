@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-04T08:56:10Z'
-updated_date: '2026-12-04T09:30:18Z'
+updated_date: '2026-12-04T09:30:45Z'
 labels:
   - search keyboard
 dependencies: []
@@ -75,6 +75,8 @@ Verification (2026-12-04, feature/wrong-layout-search):
 - Release build (npx tauri build --no-bundle) from 056f8ef: C:\5-quicksnippets\real_db\quick-snippets-TASK-55-056f8ef.exe, 3,908,608 bytes (+8 KB), SHA-256 53A866D7...936ADE. Not run there.
 - Not done: CLAUDE.md (module table, state flow) was not updated: the edit was refused by the auto-mode permission check; proposed text in the session hand-over note.
 - Known limits: the search box and NVDA still show/read the letters as typed; short queries list more results (after the ones as typed), so the "N results" count is larger; a word typed half in each of two Latin layouts (en/de) without a space is not converted part by part.
+
+Merged into develop: git flow feature finish --no-ff, merge commit 025263c (not pushed); its tree is the same as the feature tip c3304eb, where test:all, lint and fmt passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
