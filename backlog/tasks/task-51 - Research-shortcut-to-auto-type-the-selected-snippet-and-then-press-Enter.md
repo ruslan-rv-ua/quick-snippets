@@ -4,11 +4,12 @@ title: 'Research: shortcut to auto-type the selected snippet and then press Ente
 status: To Do
 assignee: []
 created_date: '2026-12-04T08:24:19Z'
-updated_date: '2026-12-04T10:05:23Z'
+updated_date: '2026-12-04T11:54:21Z'
 labels:
   - research keyboard autotype
 milestone: m-11
-dependencies: []
+dependencies:
+  - TASK-52
 ordinal: 2000
 ---
 
@@ -41,3 +42,9 @@ Context at the time of writing:
 - [ ] #4 New user-facing strings exist in en, uk and de (src/i18n/translations.ts)
 - [ ] #5 After changes to focus, dialogs or screen reader announcements: release exe rebuilt and `just smoke` passes (ask the user before running it)
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Order (2026-12-04): done after TASK-52. Whether auto-type pastes or types decides part of this research: how long the target waits before the Enter, whether a multi-line snippet arrives as one paste, the focus risk. The write-up should cover both ways.
+<!-- SECTION:NOTES:END -->
