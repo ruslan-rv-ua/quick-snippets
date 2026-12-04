@@ -246,6 +246,16 @@ fn snippet_plaintext(
     password: &str,
 ) -> Result<(Zeroizing<Vec<u8>>, bool), String> {
     let row = db::get_snippet_by_id(conn, id).map_err(db_err)?;
+    row_plaintext(conn, id, row, password)
+}
+
+/// The same for the row of snippet `id`, already read.
+fn row_plaintext(
+    conn: &Connection,
+    id: i64,
+    row: db::SnippetRow,
+    password: &str,
+) -> Result<(Zeroizing<Vec<u8>>, bool), String> {
     if !row.is_encrypted {
         return Ok((Zeroizing::new(row.content), false));
     }
@@ -364,10 +374,28 @@ fn plaintext_to_string(plaintext: &[u8]) -> Result<Zeroizing<String>, String> {
     }
 }
 
+/// What `activate_snippet` answers for an encrypted snippet while copying encrypted snippets is
+/// turned off (TASK-60). `ENCRYPTED_COPY_OFF` in src/utils/errors.ts is the same text: change
+/// the two together.
+pub const ENCRYPTED_COPY_OFF: &str = "Copying encrypted snippets is turned off";
+
+/// Whether "Allow copying encrypted snippets" is on (TASK-60). Settings that cannot be read (a
+/// poisoned lock) count as off: nothing encrypted is copied then.
+pub fn encrypted_copy_allowed(settings: &Mutex<crate::settings::Settings>) -> bool {
+    settings
+        .lock()
+        .map(|s| s.allow_encrypted_copy)
+        .unwrap_or(false)
+}
+
 /// The copy of one snippet to the clipboard (Enter), apart from the Tauri command so that it can
 /// be tested. Reads the snippet (`password` decrypts an encrypted one); a plain snippet goes to
 /// `copy_plain`, the way of every copy before TASK-58, and an encrypted one to `copy_secret`,
 /// which keeps it out of clipboard history and clears it later (`crate::secret_clipboard`).
+///
+/// An encrypted snippet is copied only if `encrypted_copy_allowed` (the setting "Allow copying
+/// encrypted snippets", TASK-60). Otherwise the answer is `ENCRYPTED_COPY_OFF`, given before the
+/// password is tried: nothing is decrypted, stored, marked as used or copied.
 ///
 /// Errors of the copy are returned as they are. The text is erased from memory before
 /// returning, and no error holds any of it.
@@ -375,12 +403,17 @@ pub fn activate_snippet_inner(
     conn: &Mutex<Connection>,
     id: i64,
     password: &str,
+    encrypted_copy_allowed: bool,
     copy_plain: impl FnOnce(&str) -> Result<(), String>,
     copy_secret: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
     let (plaintext, encrypted) = {
         let conn = conn.lock().map_err(|e| e.to_string())?;
-        let content = snippet_plaintext(&conn, id, password)?;
+        let row = db::get_snippet_by_id(&conn, id).map_err(db_err)?;
+        if row.is_encrypted && !encrypted_copy_allowed {
+            return Err(ENCRYPTED_COPY_OFF.to_string());
+        }
+        let content = row_plaintext(&conn, id, row, password)?;
         db::touch_last_used(&conn, id).ok();
         content
     };
@@ -549,6 +582,7 @@ pub mod tauri_commands {
             &state.conn,
             id,
             &password,
+            encrypted_copy_allowed(&state.settings),
             |text| app.clipboard().write_text(text).map_err(|e| e.to_string()),
             |text| {
                 let secs = state
@@ -2062,10 +2096,12 @@ mod tests {
     }
 
     /// An encrypted snippet: the right password types the decrypted text; a typing failure sounds,
-    /// and the error never holds the text or the password.
+    /// and the error never holds the text or the password. Copying encrypted snippets is off here,
+    /// as by default (TASK-60): auto-type does not depend on that setting.
     #[test]
     fn test_autotype_of_an_encrypted_snippet() {
         let state = AppState::new_for_test();
+        assert!(!encrypted_copy_allowed(&state.settings));
         let id = create_snippet_inner(
             &state.conn.lock().unwrap(),
             "Таємниця",
@@ -2142,11 +2178,23 @@ mod tests {
     // ── Enter: an encrypted snippet goes to the clipboard marked and is cleared later (TASK-58) ──
 
     /// Which way `activate_snippet_inner` copied, with the text: "plain:<text>" or
-    /// "secret:<text>". `copying` is what the copy answers.
+    /// "secret:<text>". `copying` is what the copy answers. Copying encrypted snippets is allowed,
+    /// as TASK-58 had it; `run_activate_with` chooses.
     fn run_activate(
         state: &AppState,
         id: i64,
         password: &str,
+        copying: Result<(), String>,
+    ) -> (Result<(), String>, Vec<String>) {
+        run_activate_with(state, id, password, true, copying)
+    }
+
+    /// `run_activate` with "Allow copying encrypted snippets" on or off (TASK-60).
+    fn run_activate_with(
+        state: &AppState,
+        id: i64,
+        password: &str,
+        encrypted_copy_allowed: bool,
         copying: Result<(), String>,
     ) -> (Result<(), String>, Vec<String>) {
         let steps = std::cell::RefCell::new(Vec::new());
@@ -2155,6 +2203,7 @@ mod tests {
             &state.conn,
             id,
             password,
+            encrypted_copy_allowed,
             |text: &str| {
                 steps.borrow_mut().push(format!("plain:{text}"));
                 answer.borrow_mut().take().unwrap()
@@ -2275,5 +2324,96 @@ mod tests {
         let (result, steps) = run_activate(&state, id, "pass-42", Err(CLIPBOARD_BUSY.to_string()));
         assert_eq!(result.unwrap_err(), CLIPBOARD_BUSY);
         assert_eq!(steps, ["secret:секрет 456"]);
+    }
+
+    // ── Enter while copying encrypted snippets is off, the default (TASK-60) ──
+
+    /// The refusal comes before the password is tried: a wrong or empty password gets the same
+    /// answer as the right one, so nothing was decrypted. Nothing is copied, and the snippet is
+    /// not marked as used.
+    #[test]
+    fn test_enter_on_an_encrypted_snippet_with_copying_off_is_refused_before_the_password() {
+        let state = AppState::new_for_test();
+        let id = create_snippet_inner(
+            &state.conn.lock().unwrap(),
+            "Таємниця",
+            "секрет 456",
+            "pass-42",
+        )
+        .unwrap();
+        for password in ["pass-42", "wrong", ""] {
+            let (result, steps) = run_activate_with(&state, id, password, false, Ok(()));
+            assert_eq!(result.unwrap_err(), ENCRYPTED_COPY_OFF, "{password}");
+            assert!(steps.is_empty(), "{steps:?}");
+        }
+        let row = db::get_snippet_by_id(&state.conn.lock().unwrap(), id).unwrap();
+        assert!(row.last_used_at.is_none());
+    }
+
+    /// A snippet of 0.1.0 to 0.2.1 stays in the legacy format: only a decryption would store it
+    /// anew, and none happens.
+    #[test]
+    fn test_enter_with_copying_off_leaves_a_legacy_snippet_as_it_is() {
+        let state = AppState::new_for_test();
+        let id = db::create_snippet(
+            &state.conn.lock().unwrap(),
+            "legacy",
+            LEGACY_BLOB.to_vec(),
+            true,
+        )
+        .unwrap();
+        let (result, steps) = run_activate_with(&state, id, LEGACY_PASSWORD, false, Ok(()));
+        assert_eq!(result.unwrap_err(), ENCRYPTED_COPY_OFF);
+        assert!(steps.is_empty(), "{steps:?}");
+        let row = db::get_snippet_by_id(&state.conn.lock().unwrap(), id).unwrap();
+        assert_eq!(row.content, LEGACY_BLOB.to_vec());
+        assert!(row.last_used_at.is_none());
+    }
+
+    /// Plain snippets are copied as before, whatever the setting.
+    #[test]
+    fn test_enter_on_a_plain_snippet_copies_it_whatever_the_setting() {
+        let state = AppState::new_for_test();
+        let id =
+            create_snippet_inner(&state.conn.lock().unwrap(), "Привітання", "Привіт", "").unwrap();
+        for allowed in [false, true] {
+            let (result, steps) = run_activate_with(&state, id, "", allowed, Ok(()));
+            assert_eq!(result, Ok(()), "allowed: {allowed}");
+            assert_eq!(steps, ["plain:Привіт"], "allowed: {allowed}");
+        }
+    }
+
+    /// A snippet that is no longer there gets the database's answer, as before.
+    #[test]
+    fn test_enter_with_copying_off_on_a_missing_snippet() {
+        let state = AppState::new_for_test();
+        let (result, steps) = run_activate_with(&state, 99999, "", false, Ok(()));
+        assert_eq!(result.unwrap_err(), "Query returned no rows");
+        assert!(steps.is_empty(), "{steps:?}");
+    }
+
+    #[test]
+    fn test_encrypted_copy_allowed_reads_the_setting() {
+        let settings = Mutex::new(crate::settings::Settings::default());
+        assert!(!encrypted_copy_allowed(&settings), "off by default");
+        settings.lock().unwrap().allow_encrypted_copy = true;
+        assert!(encrypted_copy_allowed(&settings));
+    }
+
+    /// Settings that cannot be read count as off.
+    #[test]
+    fn test_encrypted_copy_allowed_is_off_when_the_settings_cannot_be_read() {
+        let settings = std::sync::Arc::new(Mutex::new(crate::settings::Settings {
+            allow_encrypted_copy: true,
+            ..Default::default()
+        }));
+        let held = std::sync::Arc::clone(&settings);
+        let _ = std::thread::spawn(move || {
+            let _guard = held.lock().unwrap();
+            panic!("a thread that fails while it holds the settings");
+        })
+        .join();
+        assert!(settings.is_poisoned());
+        assert!(!encrypted_copy_allowed(&settings));
     }
 }

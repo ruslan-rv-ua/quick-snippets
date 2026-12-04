@@ -25,6 +25,7 @@ describe('TypeScript types compile correctly', () => {
       sort_mode: 'modified',
       sort_direction: 'desc',
       clear_clipboard_after_secs: 60,
+      allow_encrypted_copy: false,
     };
     expect(settings.theme).toBe('dark');
   });

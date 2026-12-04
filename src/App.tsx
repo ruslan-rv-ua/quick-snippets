@@ -57,6 +57,12 @@ const DEFAULT_DIRECTIONS: Record<string, string> = {
 };
 
 /**
+ * How long the notice stays that copying encrypted snippets is turned off: it holds advice to be
+ * read, as a notice about damage does.
+ */
+const ENCRYPTED_COPY_OFF_TOAST_MS = 8000;
+
+/**
  * Main application component (inside theme/language providers).
  *
  * ## State Management
@@ -205,11 +211,24 @@ function AppInner(): React.ReactElement {
   );
 
   // ── Snippet activation ────────────────────────────────────────────────
+  // Enter, or a click. An encrypted snippet is copied only while "Allow copying encrypted
+  // snippets" is on (TASK-60). The setting is read at each press, as the backend has it, so it is
+  // never out of date; the backend refuses such a copy too. While it is off, no password is asked
+  // and nothing is copied: a notice without a button (a toast, read once by screen readers) says
+  // what to do instead, and the window stays, so Shift+Enter can follow at once.
   const handleActivate = useCallback(
     (snippet: SearchResult) => {
       if (snippet.is_encrypted) {
-        setPasswordSnippet(snippet);
-        setShowPassword(true);
+        getSettings()
+          .then((s) => {
+            if (s.allow_encrypted_copy === true) {
+              setPasswordSnippet(snippet);
+              setShowPassword(true);
+            } else {
+              addToast(t('encryptedCopyOff'), 'info', ENCRYPTED_COPY_OFF_TOAST_MS);
+            }
+          })
+          .catch((err: unknown) => showActionError(err, tf.snippetCopyFailed));
       } else {
         activateSnippet(snippet.id, '')
           .then(() => {
@@ -219,7 +238,7 @@ function AppInner(): React.ReactElement {
           .catch((err: unknown) => showActionError(err, tf.snippetCopyFailed));
       }
     },
-    [t, tf, addToast, hideWindow, showActionError],
+    [t, tf, addToast, hideWindow, setPasswordSnippet, setShowPassword, showActionError],
   );
 
   // ── Snippet auto-type ──────────────────────────────────────────────────

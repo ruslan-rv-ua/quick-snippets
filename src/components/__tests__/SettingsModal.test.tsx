@@ -23,6 +23,7 @@ const defaultSettings: Settings = {
   sort_mode: 'alphabetical',
   sort_direction: 'asc',
   clear_clipboard_after_secs: 60,
+  allow_encrypted_copy: false,
 };
 
 /**
@@ -112,6 +113,9 @@ const CLEAR_LABEL = translations.en.clearClipboardLabel;
 const CLEAR_LABEL_DE = translations.de.clearClipboardLabel;
 const clearList = (name = CLEAR_LABEL) =>
   screen.getByRole('combobox', { name }) as HTMLSelectElement;
+/** The check box "Allow copying encrypted snippets" (TASK-60). */
+const COPY_LABEL = translations.en.allowEncryptedCopyLabel;
+const copyBox = (name = COPY_LABEL) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
 
 describe('SettingsModal', () => {
   beforeEach(() => {
@@ -183,6 +187,7 @@ describe('SettingsModal', () => {
     expect(within(startup).getByRole('checkbox', { name: 'Ask before closing the app' })).toBeInTheDocument();
 
     const clipboard = screen.getByRole('group', { name: 'Clipboard' });
+    expect(within(clipboard).getByRole('checkbox', { name: 'Allow copying encrypted snippets' })).toBeInTheDocument();
     expect(within(clipboard).getByRole('combobox', { name: CLEAR_LABEL })).toBeInTheDocument();
 
     const autotype = screen.getByRole('group', { name: 'Auto-type' });
@@ -200,6 +205,7 @@ describe('SettingsModal', () => {
       'settings-autostart',
       'settings-tray',
       'settings-confirm',
+      'settings-allow-encrypted-copy',
       'settings-clear-clipboard',
       'settings-autotype-delay',
       'settings-cancel',
@@ -216,8 +222,11 @@ describe('SettingsModal', () => {
       .toHaveAccessibleDescription('Takes effect at the next start. Open the window with Ctrl+Alt+Space.');
     expect(screen.getByRole('checkbox', { name: 'Ask before closing the app' }))
       .toHaveAccessibleDescription("Applies to Alt+F4 and the window's close button.");
+    expect(copyBox()).toHaveAccessibleDescription(
+      'With this on, Enter copies the decrypted text to the clipboard, where other programs can read it until it is cleared. Shift+Enter types encrypted snippets without the clipboard.',
+    );
     expect(clearList()).toHaveAccessibleDescription(
-      'Applies to encrypted snippets copied with Enter. Anything you copy in the meantime is left alone.',
+      'Applies to encrypted snippets copied with Enter, so only while copying them is allowed. Anything you copy in the meantime is left alone.',
     );
     expect(screen.getByRole('spinbutton', { name: 'Delay between characters, ms' }))
       .toHaveAccessibleDescription('0 is the fastest. If characters go missing, try 10–50.');
@@ -237,6 +246,7 @@ describe('SettingsModal', () => {
       autostart: true,
       start_in_tray: true,
       confirm_on_close: false,
+      allow_encrypted_copy: true,
       clear_clipboard_after_secs: 300,
       autotype_delay_ms: 30,
     });
@@ -246,6 +256,7 @@ describe('SettingsModal', () => {
     expect(screen.getByRole('checkbox', { name: 'Mit Windows starten' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Minimiert im Infobereich starten' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Vor dem Beenden nachfragen' })).not.toBeChecked();
+    expect(copyBox('Kopieren verschlüsselter Snippets erlauben')).toBeChecked();
     expect(clearList(CLEAR_LABEL_DE)).toHaveValue('300');
     expect(screen.getByRole('spinbutton', { name: 'Verzögerung zwischen Zeichen, ms' })).toHaveValue(30);
   });
@@ -304,6 +315,7 @@ describe('SettingsModal', () => {
   async function changeEverything() {
     fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), { target: { value: 'light' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Start with Windows' }));
+    fireEvent.click(copyBox());
     fireEvent.change(clearList(), { target: { value: '300' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Delay between characters, ms' }), { target: { value: '40' } });
     // Last: the labels turn German.
@@ -362,6 +374,7 @@ describe('SettingsModal', () => {
     expect(screen.getByRole('combobox', { name: 'Theme' })).toHaveValue('dark');
     expect(screen.getByRole('combobox', { name: 'Language' })).toHaveValue('en');
     expect(screen.getByRole('checkbox', { name: 'Start with Windows' })).not.toBeChecked();
+    expect(copyBox()).not.toBeChecked();
     expect(clearList()).toHaveValue('60');
     expect(screen.getByRole('spinbutton', { name: 'Delay between characters, ms' })).toHaveValue(1);
   });
@@ -383,6 +396,7 @@ describe('SettingsModal', () => {
         autostart: true,
         start_in_tray: true,
         confirm_on_close: false,
+        allow_encrypted_copy: true,
         clear_clipboard_after_secs: 300,
         autotype_delay_ms: 40,
       },
@@ -507,6 +521,11 @@ describe('SettingsModal', () => {
   it('says it in Ukrainian in a Ukrainian interface', async () => {
     await openSettings({ language: 'uk' });
     const group = screen.getByRole('group', { name: 'Буфер обміну' });
+    const box = within(group).getByRole('checkbox', { name: 'Дозволити копіювати зашифровані сніпети' });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(
+      'Якщо позначено, Enter копіює розшифрований текст у буфер обміну, де його можуть прочитати інші програми, доки буфер не очищено. Shift+Enter друкує зашифровані сніпети без буфера обміну.',
+    );
     const list = within(group).getByRole('combobox', {
       name: 'Очищати буфер обміну після копіювання зашифрованого сніпета',
     }) as HTMLSelectElement;
@@ -517,7 +536,82 @@ describe('SettingsModal', () => {
       'Через 5 хвилин',
     ]);
     expect(list).toHaveAccessibleDescription(
-      'Стосується зашифрованих сніпетів, скопійованих клавішею Enter. Те, що ви скопіюєте тим часом, лишиться.',
+      'Стосується зашифрованих сніпетів, скопійованих клавішею Enter, тож діє лише тоді, коли їх копіювання дозволено. Те, що ви скопіюєте тим часом, лишиться.',
+    );
+  });
+
+  // ── Copying encrypted snippets with Enter: a choice, off by default (TASK-60) ──
+
+  it('puts "Allow copying encrypted snippets" first in the Clipboard group, before the clearing', async () => {
+    await openSettings();
+    const group = screen.getByRole('group', { name: 'Clipboard' });
+    const controls = Array.from(group.querySelectorAll<HTMLElement>('select, input')).map((el) => el.id);
+    expect(controls).toEqual(['settings-allow-encrypted-copy', 'settings-clear-clipboard']);
+  });
+
+  it('shows copying encrypted snippets off when it is saved off', async () => {
+    await openSettings({ allow_encrypted_copy: false });
+    expect(copyBox()).not.toBeChecked();
+  });
+
+  it('shows copying encrypted snippets off when the settings do not have it', async () => {
+    await openSettings({ allow_encrypted_copy: undefined });
+    expect(copyBox()).not.toBeChecked();
+  });
+
+  it('shows copying encrypted snippets on when it is saved on', async () => {
+    await openSettings({ allow_encrypted_copy: true });
+    expect(copyBox()).toBeChecked();
+  });
+
+  it('Save turns copying encrypted snippets on, and keeps the other settings', async () => {
+    const { saved, onClose } = await openSettings();
+    fireEvent.click(copyBox());
+    expect(copyBox()).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saved).toEqual([{ ...defaultSettings, allow_encrypted_copy: true }]);
+  });
+
+  it('Save turns it off again', async () => {
+    const { saved, onClose } = await openSettings({ allow_encrypted_copy: true });
+    fireEvent.click(copyBox());
+    fireEvent.keyDown(document, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saved).toEqual([{ ...defaultSettings, allow_encrypted_copy: false }]);
+  });
+
+  it('Cancel drops a change of it', async () => {
+    const { saved, onClose } = await openSettings();
+    fireEvent.click(copyBox());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(saved).toHaveLength(0);
+  });
+
+  // The user's choice (2026-12-04): the clearing stays where it is and can be changed while
+  // copying is off; its hint says when it applies. A disabled control is hard to reach with a
+  // screen reader.
+  it('keeps the clearing usable while copying is off, and saves a change of it', async () => {
+    const { saved, onClose } = await openSettings({ allow_encrypted_copy: false });
+    expect(clearList()).toBeEnabled();
+    expect(clearList()).not.toHaveAttribute('aria-disabled');
+    expect(clearList()).toHaveAccessibleDescription(/only while copying them is allowed/);
+    fireEvent.change(clearList(), { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saved).toEqual([{ ...defaultSettings, allow_encrypted_copy: false, clear_clipboard_after_secs: 30 }]);
+  });
+
+  it('says it in German in a German interface', async () => {
+    await openSettings({ language: 'de' });
+    const group = screen.getByRole('group', { name: 'Zwischenablage' });
+    const box = within(group).getByRole('checkbox', { name: 'Kopieren verschlüsselter Snippets erlauben' });
+    expect(box).toHaveAccessibleDescription(
+      'Ist dies eingeschaltet, kopiert Enter den entschlüsselten Text in die Zwischenablage, wo andere Programme ihn lesen können, bis sie geleert wird. Umschalt+Enter tippt verschlüsselte Snippets ohne Zwischenablage.',
+    );
+    expect(clearList(CLEAR_LABEL_DE)).toHaveAccessibleDescription(
+      'Gilt für verschlüsselte Snippets, die mit Enter kopiert wurden, also nur, wenn ihr Kopieren erlaubt ist. Was Sie zwischendurch kopieren, bleibt erhalten.',
     );
   });
 
@@ -591,6 +685,7 @@ describe('SettingsModal', () => {
       ...defaultSettings,
       theme: 'light',
       language: 'de',
+      allow_encrypted_copy: true,
       clear_clipboard_after_secs: 300,
       autotype_delay_ms: 40,
       autostart: false,

@@ -53,6 +53,17 @@ export function isSnippetDamaged(message: string): boolean {
 /** How long a notice about damage stays: it holds a sentence of advice to be read. */
 export const DAMAGE_TOAST_MS = 8000;
 
+/**
+ * `ENCRYPTED_COPY_OFF` in src-tauri/src/commands.rs: change the two together. The backend's answer
+ * to a copy of an encrypted snippet while "Allow copying encrypted snippets" is off (TASK-60).
+ */
+export const ENCRYPTED_COPY_OFF = 'Copying encrypted snippets is turned off';
+
+/** Whether a backend error means that copying encrypted snippets is turned off (exact match). */
+export function isEncryptedCopyOff(message: string): boolean {
+  return message === ENCRYPTED_COPY_OFF;
+}
+
 /** Either kind of damage. */
 export function isDamage(message: string): boolean {
   return isDatabaseDamaged(message) || isSnippetDamaged(message);
@@ -60,9 +71,10 @@ export function isDamage(message: string): boolean {
 
 /**
  * The message for a failure of the backend, built with `frame` (for example
- * `tf.snippetSaveFailed`). Damage gets its reason in the language of the app and, for a damaged
- * database, the advice to restart, whose check at start-up offers to save what can be read; any
- * other error keeps the backend's own text as the reason.
+ * `tf.snippetSaveFailed`). Damage, and a copy refused because copying encrypted snippets is
+ * turned off, get their reason in the language of the app; a damaged database also gets the
+ * advice to restart, whose check at start-up offers to save what can be read. Any other error
+ * keeps the backend's own text as the reason.
  */
 export function failureMessage(
   frame: (reason: string) => string,
@@ -71,6 +83,7 @@ export function failureMessage(
 ): string {
   if (isDatabaseDamaged(failure)) return `${frame(tf.databaseDamaged)} ${tf.restartToRepair}`;
   if (isSnippetDamaged(failure)) return frame(tf.snippetDamaged);
+  if (isEncryptedCopyOff(failure)) return frame(tf.encryptedCopyOffReason);
   return frame(asSentence(failure));
 }
 

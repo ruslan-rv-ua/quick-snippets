@@ -623,6 +623,8 @@ describe('App: the keyboard moves inside the window, or the window hides', () =>
             sort_mode: 'modified',
             sort_direction: 'desc',
             clear_clipboard_after_secs: 60,
+            // Enter asks for the password only while copying encrypted snippets is on (TASK-60).
+            allow_encrypted_copy: true,
           };
         case 'search_snippets': {
           const query = (args as { query: string }).query.toLowerCase();
@@ -1100,3 +1102,188 @@ describe('App: a failed copy, auto-type, opening for editing or reading of the s
   });
 });
 
+// TASK-60: Enter, or a click, on an encrypted snippet copies it only while "Allow copying encrypted
+// snippets" is on. While it is off (the default), no password is asked and nothing is copied: a
+// notice without a button says that copying is off, that Shift+Enter types the snippet, and where
+// to turn copying on. The window stays, so Shift+Enter can follow at once. The setting is read from
+// the backend at each press, as the backend has it.
+describe('App: Enter on an encrypted snippet while copying encrypted snippets is off', () => {
+  type Item = { id: number; title: string; score: number; matched_positions: number[]; is_encrypted: boolean };
+  const snippets: Item[] = [
+    { id: 2, title: 'Secret', score: 0, matched_positions: [], is_encrypted: true },
+    { id: 1, title: 'Greeting', score: 0, matched_positions: [], is_encrypted: false },
+  ];
+  const NOTICE = {
+    en: 'Copying encrypted snippets is turned off. Shift+Enter types the snippet. You can turn copying on in Settings (Ctrl+Comma), in the Clipboard group.',
+    uk: 'Копіювання зашифрованих сніпетів вимкнено. Shift+Enter надрукує сніпет. Увімкнути копіювання можна в налаштуваннях (Ctrl+кома), у групі «Буфер обміну».',
+    de: 'Das Kopieren verschlüsselter Snippets ist ausgeschaltet. Umschalt+Enter tippt das Snippet. Einschalten können Sie es in den Einstellungen (Strg+Komma) in der Gruppe „Zwischenablage“.',
+  };
+  let language: string;
+  /** The setting as the backend has it; undefined: settings without it. */
+  let allowCopy: boolean | undefined;
+  let settingsBroken: boolean;
+
+  beforeEach(() => {
+    language = 'en';
+    allowCopy = false;
+    settingsBroken = false;
+    mockInvoke.mockReset();
+    mockListen.mockReset();
+    mockListen.mockResolvedValue(() => void 0);
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case 'get_settings':
+          if (settingsBroken) throw 'poisoned lock: another task failed inside';
+          return {
+            theme: 'dark',
+            start_in_tray: false,
+            autostart: false,
+            confirm_on_close: false,
+            language,
+            window_state: { x: 0, y: 0, width: 680, height: 520 },
+            autotype_delay_ms: 1,
+            sort_mode: 'modified',
+            sort_direction: 'desc',
+            clear_clipboard_after_secs: 60,
+            ...(allowCopy === undefined ? {} : { allow_encrypted_copy: allowCopy }),
+          };
+        case 'search_snippets':
+        case 'get_sorted_snippets':
+          return { items: snippets.map((s) => ({ ...s })), damaged: false };
+        default:
+          return null;
+      }
+    });
+  });
+
+  /**
+   * The app shown, in its language, with the encrypted snippet first and selected. Returns once
+   * the shortcuts know that snippet (see settle).
+   */
+  async function openApp(placeholder = 'Search'): Promise<HTMLInputElement> {
+    renderShownApp();
+    await settle();
+    const search = screen.getByPlaceholderText(placeholder) as HTMLInputElement;
+    act(() => search.focus());
+    expect(secretOption()).toHaveAttribute('aria-selected', 'true');
+    return search;
+  }
+
+  const secretOption = () => screen.getByRole('option', { name: /^Secret/ });
+  const sent = (cmd: string) => mockInvoke.mock.calls.filter(([c]) => c === cmd).length;
+
+  it('Enter asks for no password, copies nothing and leaves the window as it is', async () => {
+    const search = await openApp();
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    vi.mocked(getCurrentWindow).mockClear();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    await screen.findByText(NOTICE.en);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.getElementById('pwd-input')).toBeNull();
+    expect(sent('activate_snippet')).toBe(0);
+    expect(screen.queryByText('Copied')).not.toBeInTheDocument();
+    // The window does not hide; focus and the selection stay, so Shift+Enter can follow.
+    expect(getCurrentWindow).not.toHaveBeenCalled();
+    expect(search).toHaveFocus();
+    expect(secretOption()).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('the notice is said once, has no button and stays 8 s', async () => {
+    const search = await openApp();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    const toast = await screen.findByText(NOTICE.en);
+    // One toast in the polite live region of the toasts, which reads only what is added.
+    expect(screen.getAllByText(NOTICE.en)).toHaveLength(1);
+    const region = toast.closest('[aria-live]');
+    expect(region).toHaveAttribute('aria-live', 'polite');
+    expect(region).toHaveAttribute('aria-relevant', 'additions');
+    expect(within(toast).queryByRole('button')).toBeNull();
+    expect(toast).not.toHaveAttribute('role', 'button');
+    // It fades out 300 ms before it goes: 8 s, for the advice in it.
+    expect(toast.style.animationDelay).toBe('7700ms');
+  });
+
+  it('a click on the encrypted snippet does the same', async () => {
+    await openApp();
+    fireEvent.click(secretOption());
+    expect(await screen.findByText(NOTICE.en)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(sent('activate_snippet')).toBe(0);
+  });
+
+  it('settings without the choice count as off', async () => {
+    allowCopy = undefined;
+    const search = await openApp();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(await screen.findByText(NOTICE.en)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('Shift+Enter still asks for the password and types the snippet', async () => {
+    const search = await openApp();
+    fireEvent.keyDown(search, { key: 'Enter', shiftKey: true });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Auto-type' })).toBeInTheDocument();
+    fireEvent.change(document.getElementById('pwd-input')!, { target: { value: 'right one' } });
+    fireEvent.keyDown(document.getElementById('pwd-input')!, { key: 'Enter' });
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('autotype_snippet', { id: 2, password: 'right one' }));
+    expect(screen.queryByText(NOTICE.en)).not.toBeInTheDocument();
+    expect(sent('activate_snippet')).toBe(0);
+  });
+
+  it('a plain snippet is copied as before', async () => {
+    await openApp();
+    fireEvent.click(screen.getByRole('option', { name: 'Greeting' }));
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('activate_snippet', { id: 1, password: '' }));
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    expect(screen.queryByText(NOTICE.en)).not.toBeInTheDocument();
+  });
+
+  it('with copying on, Enter asks for the password and copies, as before', async () => {
+    allowCopy = true;
+    const search = await openApp();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+    fireEvent.change(document.getElementById('pwd-input')!, { target: { value: 'right one' } });
+    fireEvent.keyDown(document.getElementById('pwd-input')!, { key: 'Enter' });
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('activate_snippet', { id: 2, password: 'right one' }));
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    expect(screen.queryByText(NOTICE.en)).not.toBeInTheDocument();
+  });
+
+  it('reads the setting at each press: turned on in between, the next Enter asks for the password', async () => {
+    const search = await openApp();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    await screen.findByText(NOTICE.en);
+    allowCopy = true;
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(sent('get_settings')).toBeGreaterThanOrEqual(2);
+  });
+
+  it('settings that cannot be read: says that the copy failed and why, and asks for no password', async () => {
+    const search = await openApp();
+    settingsBroken = true;
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(
+      await screen.findByText('Could not copy the snippet. Reason: poisoned lock: another task failed inside.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(sent('activate_snippet')).toBe(0);
+  });
+
+  it('in Ukrainian', async () => {
+    language = 'uk';
+    const search = await openApp('Пошук');
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(await screen.findByText(NOTICE.uk)).toBeInTheDocument();
+  });
+
+  it('in German', async () => {
+    language = 'de';
+    const search = await openApp('Suchen');
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(await screen.findByText(NOTICE.de)).toBeInTheDocument();
+  });
+});

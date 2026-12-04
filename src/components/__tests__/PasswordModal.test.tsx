@@ -357,6 +357,22 @@ describe('PasswordModal', () => {
       expect(field()).toHaveValue('right one');
     });
 
+    // TASK-60: the backend refuses to copy an encrypted snippet while copying them is turned off.
+    // The main window then asks for no password, so this guards only the backend's answer.
+    it.each([
+      ['en', 'Cancel', 'Could not copy the snippet. Reason: copying encrypted snippets is turned off in the settings.'],
+      ['uk', 'Скасувати', 'Не вдалося скопіювати сніпет. Причина: копіювання зашифрованих сніпетів вимкнено в налаштуваннях.'],
+      ['de', 'Abbrechen', 'Das Snippet ließ sich nicht kopieren. Grund: Das Kopieren verschlüsselter Snippets ist in den Einstellungen ausgeschaltet.'],
+    ] as const)('says a refused copy of an encrypted snippet in the language of the app (%s)', async (language, cancel, text) => {
+      backend(language, 'Copying encrypted snippets is turned off');
+      renderModal();
+      await screen.findByRole('button', { name: cancel });
+      submit();
+      await waitFor(() => expect(message()).toHaveTextContent(text));
+      expect(document.getElementById('pwd-error')).toBeEmptyDOMElement();
+      expect(field()).toHaveValue('right one');
+    });
+
     it('opening the dialog again shows no old message', async () => {
       backend('en');
       const view = (open: boolean) => (

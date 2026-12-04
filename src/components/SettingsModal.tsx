@@ -36,6 +36,7 @@ interface DialogValues {
   autostart: boolean;
   start_in_tray: boolean;
   confirm_on_close: boolean;
+  allow_encrypted_copy: boolean;
   clear_clipboard_after_secs: number;
   autotype_delay_ms: number;
 }
@@ -168,6 +169,8 @@ export function SettingsModal({
           autostart: s.autostart,
           start_in_tray: s.start_in_tray,
           confirm_on_close: s.confirm_on_close,
+          // Only an explicit yes allows it: off by default (TASK-60).
+          allow_encrypted_copy: s.allow_encrypted_copy === true,
           clear_clipboard_after_secs: toClearAfter(s.clear_clipboard_after_secs),
           autotype_delay_ms: s.autotype_delay_ms,
         });
@@ -350,6 +353,22 @@ export function SettingsModal({
       </SettingsGroup>
 
       <SettingsGroup title={t('settingsClipboardGroup')}>
+        <SettingsRow
+          controlId="settings-allow-encrypted-copy"
+          label={t('allowEncryptedCopyLabel')}
+          hint={t('allowEncryptedCopyHint')}
+        >
+          <input
+            id="settings-allow-encrypted-copy"
+            type="checkbox"
+            aria-describedby={hintId('settings-allow-encrypted-copy')}
+            checked={values.allow_encrypted_copy}
+            onChange={(e) => update({ allow_encrypted_copy: e.target.checked })}
+          />
+        </SettingsRow>
+
+        {/* Usable also while copying is off (the user's choice in TASK-60): a disabled control is
+            hard to reach with a screen reader. Its hint says when it applies. */}
         <SettingsRow
           controlId="settings-clear-clipboard"
           label={t('clearClipboardLabel')}
