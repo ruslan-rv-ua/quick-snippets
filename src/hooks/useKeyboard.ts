@@ -20,7 +20,6 @@ export interface KeyboardHandlers {
   /** F1: the keyboard shortcuts help. */
   onOpenHelp: () => void;
   onFocusSearch: () => void;
-  onAnnounce: () => void;
   onSelectFirst?: () => void;
   onSelectLast?: () => void;
   onSort?: (mode: string) => void;
@@ -44,7 +43,7 @@ interface Shortcut {
  *
  * All letter/symbol shortcuts use `event.code` (physical key position) rather than
  * `event.key` so they work regardless of the active OS keyboard layout (e.g. Ukrainian).
- * Special keys (Insert, Delete, Home, End, Space, Enter, Escape) use `event.key`
+ * Special keys (Insert, Delete, Home, End, Enter, Escape) use `event.key`
  * because they are layout-independent already.
  *
  *  Ctrl+N / Insert     → openCreate
@@ -53,7 +52,6 @@ interface Shortcut {
  *  Ctrl+,              → openSettings
  *  Ctrl+Shift+T        → toggleTheme
  *  Ctrl+F / /          → focusSearch
- *  Ctrl+Shift+Space    → announce (screen reader)
  *  F1                  → openHelp
  *
  * Delete in the search box erases text as in any text field while there is text after the
@@ -99,14 +97,6 @@ export function useKeyboard(handlers: KeyboardHandlers): void {
           shift: true,
           code: 'KeyT',
           handler: () => toggleTheme(),
-        },
-
-        // Ctrl+Shift+Space → announce (screen reader)
-        {
-          ctrl: true,
-          shift: true,
-          key: ' ',
-          handler: () => handlers.onAnnounce(),
         },
 
         // Ctrl+N → create (no Shift)

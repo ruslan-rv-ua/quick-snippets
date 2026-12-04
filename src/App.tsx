@@ -241,18 +241,6 @@ function AppInner(): React.ReactElement {
     [t, tf, addToast, hideWindow, setPasswordSnippet, setShowPassword, showActionError],
   );
 
-  // Announce for accessibility
-  const handleAnnounce = useCallback(() => {
-    const active = snippets[activeIndex];
-    if (active) {
-      addToast(
-        `${active.title}${active.is_encrypted ? ', ' + t('encrypted') : ''}, ${activeIndex + 1} ${t('of')} ${snippets.length}`,
-        'info',
-        3000,
-      );
-    }
-  }, [snippets, activeIndex, t, addToast]);
-
   // ── Sort handler ─────────────────────────────────────────────────────
   const handleSort = useCallback(
     (mode: string) => {
@@ -292,7 +280,6 @@ function AppInner(): React.ReactElement {
       setListFocused(false);
       searchRef.current?.focus();
     },
-    onAnnounce: handleAnnounce,
     onSelectFirst: () => setActiveIndex(snippets.length > 0 ? 0 : -1),
     onSelectLast: () => setActiveIndex(snippets.length > 0 ? snippets.length - 1 : -1),
     onSort: handleSort,

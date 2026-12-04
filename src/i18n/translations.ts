@@ -48,8 +48,6 @@ export interface TranslationMap {
   passwordLabel: string;
   confirmPasswordLabel: string;
   encrypted: string;
-  /** Small helper word used in aria announcements, e.g. "1 of 41". */
-  of: string;
 
   // ── Validation messages ──────────────────────────────────────────────────
   /**
@@ -214,7 +212,6 @@ const en: TranslationMap = {
   confirmPasswordLabel: 'Confirm password',
   encrypted: 'Encrypted',
 
-  of: 'of',
 
   // Validation
   titleLength: (count) => `Title must be 3–50 characters, now ${count}`,
@@ -298,7 +295,6 @@ const en: TranslationMap = {
       { keys: 'Ctrl+Shift+2', action: 'Sort by modification date; press again to reverse the order' },
       { keys: 'Ctrl+Shift+3', action: 'Sort alphabetically; press again to reverse the order' },
       { keys: 'Ctrl+Shift+4', action: 'Sort by last use; press again to reverse the order' },
-      { keys: 'Ctrl+Shift+Space', action: 'Announce the selected snippet (screen reader)' },
       { keys: 'F1', action: 'Show this list of keyboard shortcuts' },
       { keys: 'Escape', action: 'Clear the search; if it is empty, hide the window' },
       { keys: 'Alt+F4', action: 'Quit the application' },
@@ -377,7 +373,6 @@ const uk: TranslationMap = {
   confirmPasswordLabel: 'Підтвердити пароль',
   encrypted: 'Зашифровано',
 
-  of: 'з',
 
   // Validation
   titleLength: (count) => `Назва має бути від 3 до 50 символів, зараз ${count}`,
@@ -461,7 +456,6 @@ const uk: TranslationMap = {
       { keys: 'Ctrl+Shift+2', action: 'Сортувати за датою зміни; повторне натискання змінює напрямок' },
       { keys: 'Ctrl+Shift+3', action: 'Сортувати за алфавітом; повторне натискання змінює напрямок' },
       { keys: 'Ctrl+Shift+4', action: 'Сортувати за часом останнього використання; повторне натискання змінює напрямок' },
-      { keys: 'Ctrl+Shift+Space', action: 'Оголосити вибраний сніпет (екранний читач)' },
       { keys: 'F1', action: 'Показати цей список гарячих клавіш' },
       { keys: 'Escape', action: 'Очистити пошук; якщо він порожній, сховати вікно' },
       { keys: 'Alt+F4', action: 'Вийти з програми' },
@@ -535,7 +529,6 @@ const de: TranslationMap = {
   confirmPasswordLabel: 'Passwort bestätigen',
   encrypted: 'Verschlüsselt',
 
-  of: 'von',
 
   // Validation
   titleLength: (count) => `Titel muss 3–50 Zeichen lang sein, jetzt ${count}`,
@@ -619,7 +612,6 @@ const de: TranslationMap = {
       { keys: 'Strg+Umschalt+2', action: 'Nach Änderungsdatum sortieren; erneut drücken kehrt die Richtung um' },
       { keys: 'Strg+Umschalt+3', action: 'Alphabetisch sortieren; erneut drücken kehrt die Richtung um' },
       { keys: 'Strg+Umschalt+4', action: 'Nach letzter Verwendung sortieren; erneut drücken kehrt die Richtung um' },
-      { keys: 'Strg+Umschalt+Space', action: 'Ausgewählten Schnipsel ansagen (Screenreader)' },
       { keys: 'F1', action: 'Diese Liste der Tastenkürzel anzeigen' },
       { keys: 'Esc', action: 'Suche leeren; ist sie leer, Fenster ausblenden' },
       { keys: 'Alt+F4', action: 'Anwendung beenden' },

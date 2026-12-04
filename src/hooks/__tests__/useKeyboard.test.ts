@@ -16,7 +16,6 @@ function makeHandlers(overrides: Partial<KeyboardHandlers> = {}): KeyboardHandle
     onOpenSettings: vi.fn(),
     onOpenHelp: vi.fn(),
     onFocusSearch: vi.fn(),
-    onAnnounce: vi.fn(),
     onSelectFirst: vi.fn(),
     onSelectLast: vi.fn(),
     ...overrides,
@@ -340,6 +339,21 @@ describe('useKeyboard', () => {
     renderHook(() => useKeyboard(h), { wrapper });
     fire({ code: 'KeyT', key: 'Е', ctrlKey: true, shiftKey: true });
     expect(toggleTheme).toHaveBeenCalledOnce();
+  });
+
+  // ── Ctrl+Shift+Space: removed in TASK-50 ─────────────────────────────────
+  it('Ctrl+Shift+Space is no shortcut: no handler runs and the key keeps its default', () => {
+    const h = makeHandlers();
+    renderHook(() => useKeyboard(h), { wrapper });
+    const event = new KeyboardEvent('keydown', {
+      bubbles: true, cancelable: true, key: ' ', code: 'Space', ctrlKey: true, shiftKey: true,
+    });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    for (const handler of Object.values(h)) {
+      if (typeof handler === 'function') expect(handler).not.toHaveBeenCalled();
+    }
+    expect(toggleTheme).not.toHaveBeenCalled();
   });
 
   // ── Ctrl+Shift+1-4 sort shortcuts ────────────────────────────────────────
