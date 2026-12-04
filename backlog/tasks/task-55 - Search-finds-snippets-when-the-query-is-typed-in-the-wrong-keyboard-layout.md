@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-04T08:56:10Z'
-updated_date: '2026-12-04T09:30:45Z'
+updated_date: '2026-12-04T10:00:46Z'
 labels:
   - search keyboard
 dependencies: []
@@ -77,6 +77,8 @@ Verification (2026-12-04, feature/wrong-layout-search):
 - Known limits: the search box and NVDA still show/read the letters as typed; short queries list more results (after the ones as typed), so the "N results" count is larger; a word typed half in each of two Latin layouts (en/de) without a space is not converted part by part.
 
 Merged into develop: git flow feature finish --no-ff, merge commit 025263c (not pushed); its tree is the same as the feature tip c3304eb, where test:all, lint and fmt passed.
+
+CLAUDE.md updated afterwards (2026-12-04): state flow, search.rs row, new keyboard_layouts.rs row, Windows-only list. The user tested the build by hand: all 16 checks work.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
