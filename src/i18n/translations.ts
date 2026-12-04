@@ -110,18 +110,26 @@ export interface TranslationMap {
   /** Group names in the settings dialog. */
   settingsAppearanceGroup: string;
   settingsStartupGroup: string;
+  settingsClipboardGroup: string;
   settingsAutotypeGroup: string;
   themeLabel: string;
   languageLabel: string;
   startInTrayLabel: string;
   autostartLabel: string;
   confirmOnCloseLabel: string;
+  clearClipboardLabel: string;
   autotypeDelayLabel: string;
   /** Hints shown under a setting and read after it by screen readers. */
   autostartHint: string;
   startInTrayHint: string;
   confirmOnCloseHint: string;
+  clearClipboardHint: string;
   autotypeDelayHint: string;
+  /** The choices of "Clear the clipboard after copying an encrypted snippet". */
+  clearClipboardNever: string;
+  clearClipboardAfter30s: string;
+  clearClipboardAfter1m: string;
+  clearClipboardAfter5m: string;
   /**
    * Said under "Start with Windows" when Windows refused to turn it on or off. The setting
    * then keeps its previous value, and the other settings of the dialog are saved.
@@ -247,17 +255,25 @@ const en: TranslationMap = {
   settingsTitle: 'Settings',
   settingsAppearanceGroup: 'Appearance and language',
   settingsStartupGroup: 'Startup and closing',
+  settingsClipboardGroup: 'Clipboard',
   settingsAutotypeGroup: 'Auto-type',
   themeLabel: 'Theme',
   languageLabel: 'Language',
   startInTrayLabel: 'Start minimized to the tray',
   autostartLabel: 'Start with Windows',
   confirmOnCloseLabel: 'Ask before closing the app',
+  clearClipboardLabel: 'Clear the clipboard after copying an encrypted snippet',
   autotypeDelayLabel: 'Delay between characters, ms',
   autostartHint: 'Takes effect the next time you sign in to Windows.',
   startInTrayHint: 'Takes effect at the next start. Open the window with Ctrl+Alt+Space.',
   confirmOnCloseHint: "Applies to Alt+F4 and the window's close button.",
+  clearClipboardHint:
+    'Applies to encrypted snippets copied with Enter. Anything you copy in the meantime is left alone.',
   autotypeDelayHint: '0 is the fastest. If characters go missing, try 10–50.',
+  clearClipboardNever: 'Never',
+  clearClipboardAfter30s: 'After 30 seconds',
+  clearClipboardAfter1m: 'After 1 minute',
+  clearClipboardAfter5m: 'After 5 minutes',
   autostartTurnOnFailed:
     'Could not turn on "Start with Windows": the change was blocked, for example by a policy or security software. The other settings are saved.',
   autostartTurnOffFailed:
@@ -408,17 +424,25 @@ const uk: TranslationMap = {
   settingsTitle: 'Налаштування',
   settingsAppearanceGroup: 'Вигляд і мова',
   settingsStartupGroup: 'Запуск і закриття',
+  settingsClipboardGroup: 'Буфер обміну',
   settingsAutotypeGroup: 'Автодрук',
   themeLabel: 'Тема',
   languageLabel: 'Мова',
   startInTrayLabel: 'Запускати згорнутим у трей',
   autostartLabel: 'Запускати разом з Windows',
   confirmOnCloseLabel: 'Питати перед закриттям програми',
+  clearClipboardLabel: 'Очищати буфер обміну після копіювання зашифрованого сніпета',
   autotypeDelayLabel: 'Затримка між символами, мс',
   autostartHint: 'Діє з наступного входу в Windows.',
   startInTrayHint: 'Діє з наступного запуску. Вікно відкривається клавішами Ctrl+Alt+Space.',
   confirmOnCloseHint: 'Стосується Alt+F4 і кнопки закриття вікна.',
+  clearClipboardHint:
+    'Стосується зашифрованих сніпетів, скопійованих клавішею Enter. Те, що ви скопіюєте тим часом, лишиться.',
   autotypeDelayHint: '0 — найшвидше. Якщо символи губляться, спробуйте 10–50.',
+  clearClipboardNever: 'Ніколи',
+  clearClipboardAfter30s: 'Через 30 секунд',
+  clearClipboardAfter1m: 'Через 1 хвилину',
+  clearClipboardAfter5m: 'Через 5 хвилин',
   autostartTurnOnFailed:
     'Не вдалося ввімкнути «Запускати разом з Windows»: зміну заблоковано, наприклад політикою чи захисною програмою. Інші налаштування збережено.',
   autostartTurnOffFailed:
@@ -564,17 +588,25 @@ const de: TranslationMap = {
   settingsTitle: 'Einstellungen',
   settingsAppearanceGroup: 'Darstellung und Sprache',
   settingsStartupGroup: 'Start und Beenden',
+  settingsClipboardGroup: 'Zwischenablage',
   settingsAutotypeGroup: 'Automatisch tippen',
   themeLabel: 'Design',
   languageLabel: 'Sprache',
   startInTrayLabel: 'Minimiert im Infobereich starten',
   autostartLabel: 'Mit Windows starten',
   confirmOnCloseLabel: 'Vor dem Beenden nachfragen',
+  clearClipboardLabel: 'Zwischenablage nach dem Kopieren eines verschlüsselten Snippets leeren',
   autotypeDelayLabel: 'Verzögerung zwischen Zeichen, ms',
   autostartHint: 'Gilt ab der nächsten Anmeldung bei Windows.',
   startInTrayHint: 'Gilt ab dem nächsten Start. Das Fenster öffnet sich mit Strg+Alt+Space.',
   confirmOnCloseHint: 'Gilt für Alt+F4 und die Schließen-Schaltfläche des Fensters.',
+  clearClipboardHint:
+    'Gilt für verschlüsselte Snippets, die mit Enter kopiert wurden. Was Sie zwischendurch kopieren, bleibt erhalten.',
   autotypeDelayHint: '0 ist am schnellsten. Wenn Zeichen fehlen, 10–50 versuchen.',
+  clearClipboardNever: 'Nie',
+  clearClipboardAfter30s: 'Nach 30 Sekunden',
+  clearClipboardAfter1m: 'Nach 1 Minute',
+  clearClipboardAfter5m: 'Nach 5 Minuten',
   autostartTurnOnFailed:
     '„Mit Windows starten“ ließ sich nicht einschalten: Die Änderung wurde blockiert, zum Beispiel durch eine Richtlinie oder Sicherheitssoftware. Die anderen Einstellungen sind gespeichert.',
   autostartTurnOffFailed:

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Before you upgrade
+- Going back to 0.3.8 or older is safe. Those versions copy encrypted snippets as before, without clearing them, and when they save their settings they drop the new choice for clearing the clipboard: after you update again, the clipboard is cleared after 1 minute until you choose otherwise.
+
+### Changed
+- An encrypted snippet copied with Enter no longer stays in the clipboard: by default QuickSnippets clears it 1 minute after the copy, and if another program holds the clipboard at that moment, it tries again a little later. Only that copy is cleared: if you or another program have copied something else in the meantime, the clipboard is left alone, and plain snippets are never cleared. To change the time, or to turn the clearing off, open the settings (Ctrl+,) and pick a choice under "Clear the clipboard after copying an encrypted snippet" in the new Clipboard group: Never, after 30 seconds, after 1 minute or after 5 minutes. If you quit QuickSnippets before the time is up, it clears the copy as it quits.
+- An encrypted snippet copied with Enter is now kept out of Windows clipboard history (Win+V) and is not synced to your other devices through the cloud clipboard; clipboard managers that respect the same Windows marks leave it alone too. Before, its decrypted text was saved in clipboard history like any copy and stayed there after the clipboard itself had changed. Plain snippets still go to clipboard history as before.
+
 ## v0.3.8 - 2026-12-04
 
 ### Added

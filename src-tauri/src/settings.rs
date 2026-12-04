@@ -40,6 +40,10 @@ pub struct Settings {
     pub autotype_delay_ms: u64,
     pub sort_mode: String,
     pub sort_direction: String,
+    /// "Clear the clipboard after copying an encrypted snippet": seconds after the copy, 0 for
+    /// never (`crate::secret_clipboard::clear_delay`). A settings file from before 0.4.0 has no
+    /// such field and gets the default, 1 minute.
+    pub clear_clipboard_after_secs: u64,
 }
 
 impl Default for Settings {
@@ -54,6 +58,7 @@ impl Default for Settings {
             autotype_delay_ms: 1,
             sort_mode: "modified".to_string(),
             sort_direction: "desc".to_string(),
+            clear_clipboard_after_secs: crate::secret_clipboard::DEFAULT_CLEAR_AFTER_SECS,
         }
     }
 }
@@ -890,5 +895,39 @@ mod tests {
         let loaded: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(loaded.sort_mode, "alphabetical");
         assert_eq!(loaded.sort_direction, "asc");
+    }
+
+    // === Clearing the clipboard after copying an encrypted snippet (TASK-58) ===
+
+    #[test]
+    fn test_default_clear_clipboard_after_is_one_minute() {
+        assert_eq!(Settings::default().clear_clipboard_after_secs, 60);
+    }
+
+    /// A settings file of 0.3.8 or older: the clipboard is cleared after 1 minute too.
+    #[test]
+    fn test_settings_file_without_clear_clipboard_after_gets_one_minute() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{"theme": "light", "autotype_delay_ms": 5, "sort_mode": "alphabetical"}"#,
+        )
+        .unwrap();
+        let s = load_settings_from_path(&path).unwrap();
+        assert_eq!(s.clear_clipboard_after_secs, 60);
+        assert_eq!(s.theme, "light");
+    }
+
+    #[test]
+    fn test_settings_roundtrip_with_clear_clipboard_never() {
+        let s = Settings {
+            clear_clipboard_after_secs: 0,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""clear_clipboard_after_secs":0"#), "{json}");
+        let loaded: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.clear_clipboard_after_secs, 0);
     }
 }

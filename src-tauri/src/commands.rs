@@ -1,6 +1,7 @@
 // IPC command handlers
 
 use crate::keyboard_layouts::LayoutConverter;
+use crate::secret_clipboard::{SecretCopies, SystemClipboard};
 use crate::{crypto, db, search};
 use rusqlite::Connection;
 use zeroize::Zeroizing;
@@ -41,6 +42,8 @@ pub struct AppState {
     pub close_confirmation_pending: AtomicBool,
     /// The keyboard layouts installed in Windows, for a query typed in the wrong layout.
     pub keyboard_layouts: crate::keyboard_layouts::InstalledLayouts,
+    /// The clipboard copies of encrypted snippets and their clearing (TASK-58).
+    pub secret_copies: std::sync::Arc<SecretCopies<SystemClipboard>>,
 }
 
 impl AppState {
@@ -82,6 +85,8 @@ impl AppState {
             pending_notification: Mutex::new(None),
             close_confirmation_pending: AtomicBool::new(false),
             keyboard_layouts: Default::default(),
+            // Never used by a test: copying goes through `activate_snippet_inner`.
+            secret_copies: SecretCopies::new(SystemClipboard, crate::secret_clipboard::Timing::APP),
         }
     }
 }
@@ -230,9 +235,19 @@ pub fn activate_snippet_get_content(
     id: i64,
     password: &str,
 ) -> Result<Zeroizing<Vec<u8>>, String> {
+    snippet_plaintext(conn, id, password).map(|(plaintext, _)| plaintext)
+}
+
+/// The text of a snippet as `activate_snippet_get_content` gives it, and whether the snippet is
+/// encrypted.
+fn snippet_plaintext(
+    conn: &Connection,
+    id: i64,
+    password: &str,
+) -> Result<(Zeroizing<Vec<u8>>, bool), String> {
     let row = db::get_snippet_by_id(conn, id).map_err(db_err)?;
     if !row.is_encrypted {
-        return Ok(Zeroizing::new(row.content));
+        return Ok((Zeroizing::new(row.content), false));
     }
 
     let plaintext =
@@ -241,7 +256,7 @@ pub fn activate_snippet_get_content(
         // Best effort: the snippet is already decrypted, and the old blob stays valid.
         upgrade_encrypted_blob(conn, id, &row.content, &plaintext, password);
     }
-    Ok(plaintext)
+    Ok((plaintext, true))
 }
 
 /// Re-encrypts a snippet from the legacy format in the current one and stores it.
@@ -346,6 +361,35 @@ fn plaintext_to_string(plaintext: &[u8]) -> Result<Zeroizing<String>, String> {
             bytes.zeroize();
             Err(db::SNIPPET_DAMAGED.to_string())
         }
+    }
+}
+
+/// The copy of one snippet to the clipboard (Enter), apart from the Tauri command so that it can
+/// be tested. Reads the snippet (`password` decrypts an encrypted one); a plain snippet goes to
+/// `copy_plain`, the way of every copy before TASK-58, and an encrypted one to `copy_secret`,
+/// which keeps it out of clipboard history and clears it later (`crate::secret_clipboard`).
+///
+/// Errors of the copy are returned as they are. The text is erased from memory before
+/// returning, and no error holds any of it.
+pub fn activate_snippet_inner(
+    conn: &Mutex<Connection>,
+    id: i64,
+    password: &str,
+    copy_plain: impl FnOnce(&str) -> Result<(), String>,
+    copy_secret: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let (plaintext, encrypted) = {
+        let conn = conn.lock().map_err(|e| e.to_string())?;
+        let content = snippet_plaintext(&conn, id, password)?;
+        db::touch_last_used(&conn, id).ok();
+        content
+    };
+    // Both are Zeroizing: erased when they drop at the end.
+    let text = plaintext_to_string(&plaintext)?;
+    if encrypted {
+        copy_secret(&text)
+    } else {
+        copy_plain(&text)
     }
 }
 
@@ -499,24 +543,24 @@ pub mod tauri_commands {
         app: AppHandle,
         state: State<AppState>,
     ) -> Result<(), String> {
-        // Get plaintext in a limited scope so it is dropped before we return
-        let plaintext = {
-            let conn = state.conn.lock().map_err(|e| e.to_string())?;
-            let content = activate_snippet_get_content(&conn, id, &password)?;
-            db::touch_last_used(&conn, id).ok();
-            content
-        };
-        // SECURITY: only clipboard call here — plaintext never enters IPC response.
-        // plaintext is already Zeroizing<Vec<u8>>, so it will be securely erased on drop.
-        // Create a new Zeroizing<String> for clipboard write to ensure proper cleanup.
-        let text = plaintext_to_string(&plaintext)?;
-        let result = app
-            .clipboard()
-            .write_text(text.as_str())
-            .map_err(|e| e.to_string());
-        result?;
-        // Both plaintext and text are Zeroizing; automatically zeroed on drop at end of scope
-        Ok(()) // IPC response is Ok(()) — no content
+        // SECURITY: the text goes only to the clipboard; the IPC response is Ok(()) or an
+        // error, never the text.
+        activate_snippet_inner(
+            &state.conn,
+            id,
+            &password,
+            |text| app.clipboard().write_text(text).map_err(|e| e.to_string()),
+            |text| {
+                let secs = state
+                    .settings
+                    .lock()
+                    .map(|s| s.clear_clipboard_after_secs)
+                    .unwrap_or(crate::secret_clipboard::DEFAULT_CLEAR_AFTER_SECS);
+                state
+                    .secret_copies
+                    .copy(text, crate::secret_clipboard::clear_delay(secs))
+            },
+        )
     }
 
     #[tauri::command]
@@ -2093,5 +2137,143 @@ mod tests {
         let (result, steps) = run_autotype(&state, id, "", Ok(()));
         assert_eq!(result, Ok(()));
         assert_eq!(steps, ["hide", "type:Привіт"]);
+    }
+
+    // ── Enter: an encrypted snippet goes to the clipboard marked and is cleared later (TASK-58) ──
+
+    /// Which way `activate_snippet_inner` copied, with the text: "plain:<text>" or
+    /// "secret:<text>". `copying` is what the copy answers.
+    fn run_activate(
+        state: &AppState,
+        id: i64,
+        password: &str,
+        copying: Result<(), String>,
+    ) -> (Result<(), String>, Vec<String>) {
+        let steps = std::cell::RefCell::new(Vec::new());
+        let answer = std::cell::RefCell::new(Some(copying));
+        let result = activate_snippet_inner(
+            &state.conn,
+            id,
+            password,
+            |text: &str| {
+                steps.borrow_mut().push(format!("plain:{text}"));
+                answer.borrow_mut().take().unwrap()
+            },
+            |text: &str| {
+                steps.borrow_mut().push(format!("secret:{text}"));
+                answer.borrow_mut().take().unwrap()
+            },
+        );
+        (result, steps.into_inner())
+    }
+
+    /// The clipboard's error when another program holds it (`crate::secret_clipboard`).
+    const CLIPBOARD_BUSY: &str = "The clipboard is in use by another program";
+
+    #[test]
+    fn test_enter_on_a_plain_snippet_copies_it_as_before() {
+        let state = AppState::new_for_test();
+        let id =
+            create_snippet_inner(&state.conn.lock().unwrap(), "Привітання", "Привіт", "").unwrap();
+        let (result, steps) = run_activate(&state, id, "", Ok(()));
+        assert_eq!(result, Ok(()));
+        assert_eq!(steps, ["plain:Привіт"]);
+    }
+
+    #[test]
+    fn test_enter_on_an_encrypted_snippet_copies_it_marked() {
+        let state = AppState::new_for_test();
+        let id = create_snippet_inner(
+            &state.conn.lock().unwrap(),
+            "Таємниця",
+            "секрет 456",
+            "pass-42",
+        )
+        .unwrap();
+        let (result, steps) = run_activate(&state, id, "pass-42", Ok(()));
+        assert_eq!(result, Ok(()));
+        assert_eq!(steps, ["secret:секрет 456"]);
+    }
+
+    /// A snippet of 0.1.0 to 0.2.1 is encrypted too: it goes the marked way, and is stored in the
+    /// current format afterwards, as with every use.
+    #[test]
+    fn test_enter_on_a_legacy_encrypted_snippet_copies_it_marked() {
+        let state = AppState::new_for_test();
+        let id = db::create_snippet(
+            &state.conn.lock().unwrap(),
+            "legacy",
+            LEGACY_BLOB.to_vec(),
+            true,
+        )
+        .unwrap();
+        let (result, steps) = run_activate(&state, id, LEGACY_PASSWORD, Ok(()));
+        assert_eq!(result, Ok(()));
+        assert_eq!(steps, [format!("secret:{LEGACY_PLAINTEXT}")]);
+        let row = db::get_snippet_by_id(&state.conn.lock().unwrap(), id).unwrap();
+        assert!(crypto::is_current_format(&row.content));
+    }
+
+    #[test]
+    fn test_enter_marks_the_snippet_as_used() {
+        let state = AppState::new_for_test();
+        let (plain, secret) = {
+            let conn = state.conn.lock().unwrap();
+            let plain = create_snippet_inner(&conn, "Привітання", "Привіт", "").unwrap();
+            let secret = create_snippet_inner(&conn, "Таємниця", "секрет 456", "pass-42").unwrap();
+            (plain, secret)
+        };
+        run_activate(&state, plain, "", Ok(())).0.unwrap();
+        run_activate(&state, secret, "pass-42", Ok(())).0.unwrap();
+        let conn = state.conn.lock().unwrap();
+        for id in [plain, secret] {
+            assert!(db::get_snippet_by_id(&conn, id)
+                .unwrap()
+                .last_used_at
+                .is_some());
+        }
+    }
+
+    /// Failures before the copy copy nothing: no part of an encrypted snippet reaches the
+    /// clipboard, and no plain way is taken instead.
+    #[test]
+    fn test_enter_failure_before_the_copy_copies_nothing() {
+        let state = AppState::new_for_test();
+        let (secret, damaged) = {
+            let conn = state.conn.lock().unwrap();
+            let secret = create_snippet_inner(&conn, "Таємниця", "секрет 456", "pass-42").unwrap();
+            let damaged =
+                db::create_snippet(&conn, "Пошкоджений", vec![b's', 0xFF, 0xFE], false).unwrap();
+            (secret, damaged)
+        };
+
+        let (result, steps) = run_activate(&state, secret, "wrong", Ok(()));
+        assert_eq!(result.unwrap_err(), crypto::WRONG_PASSWORD);
+        assert!(steps.is_empty(), "{steps:?}");
+
+        let (result, steps) = run_activate(&state, damaged, "", Ok(()));
+        assert_eq!(result.unwrap_err(), db::SNIPPET_DAMAGED);
+        assert!(steps.is_empty(), "{steps:?}");
+
+        let (result, steps) = run_activate(&state, secret + 100, "", Ok(()));
+        assert_eq!(result.unwrap_err(), "Query returned no rows");
+        assert!(steps.is_empty(), "{steps:?}");
+    }
+
+    /// A busy clipboard: the window shows the reason, which never holds the text or the
+    /// password.
+    #[test]
+    fn test_enter_copy_failure_is_returned_as_it_is() {
+        let state = AppState::new_for_test();
+        let id = create_snippet_inner(
+            &state.conn.lock().unwrap(),
+            "Таємниця",
+            "секрет 456",
+            "pass-42",
+        )
+        .unwrap();
+        let (result, steps) = run_activate(&state, id, "pass-42", Err(CLIPBOARD_BUSY.to_string()));
+        assert_eq!(result.unwrap_err(), CLIPBOARD_BUSY);
+        assert_eq!(steps, ["secret:секрет 456"]);
     }
 }

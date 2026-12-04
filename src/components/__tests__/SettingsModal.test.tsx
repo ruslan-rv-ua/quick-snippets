@@ -22,6 +22,7 @@ const defaultSettings: Settings = {
   autotype_delay_ms: 1,
   sort_mode: 'alphabetical',
   sort_direction: 'asc',
+  clear_clipboard_after_secs: 60,
 };
 
 /**
@@ -106,6 +107,12 @@ async function openSettings(
 
 const isLight = () => document.documentElement.classList.contains('theme-light');
 
+/** The label of "Clear the clipboard after copying an encrypted snippet", in English and German. */
+const CLEAR_LABEL = translations.en.clearClipboardLabel;
+const CLEAR_LABEL_DE = translations.de.clearClipboardLabel;
+const clearList = (name = CLEAR_LABEL) =>
+  screen.getByRole('combobox', { name }) as HTMLSelectElement;
+
 describe('SettingsModal', () => {
   beforeEach(() => {
     mockInvoke.mockReset();
@@ -158,10 +165,10 @@ describe('SettingsModal', () => {
 
   // ── Structure ───────────────────────────────────────────────────────────
 
-  it('has three named groups in order', async () => {
+  it('has four named groups in order', async () => {
     await openSettings();
     const names = screen.getAllByRole('group').map((g) => g.querySelector('legend')?.textContent);
-    expect(names).toEqual(['Appearance and language', 'Startup and closing', 'Auto-type']);
+    expect(names).toEqual(['Appearance and language', 'Startup and closing', 'Clipboard', 'Auto-type']);
   });
 
   it('puts each control in its group, with its label and role', async () => {
@@ -174,6 +181,9 @@ describe('SettingsModal', () => {
     expect(within(startup).getByRole('checkbox', { name: 'Start with Windows' })).toBeInTheDocument();
     expect(within(startup).getByRole('checkbox', { name: 'Start minimized to the tray' })).toBeInTheDocument();
     expect(within(startup).getByRole('checkbox', { name: 'Ask before closing the app' })).toBeInTheDocument();
+
+    const clipboard = screen.getByRole('group', { name: 'Clipboard' });
+    expect(within(clipboard).getByRole('combobox', { name: CLEAR_LABEL })).toBeInTheDocument();
 
     const autotype = screen.getByRole('group', { name: 'Auto-type' });
     expect(within(autotype).getByRole('spinbutton', { name: 'Delay between characters, ms' })).toBeInTheDocument();
@@ -190,6 +200,7 @@ describe('SettingsModal', () => {
       'settings-autostart',
       'settings-tray',
       'settings-confirm',
+      'settings-clear-clipboard',
       'settings-autotype-delay',
       'settings-cancel',
       'settings-save',
@@ -205,6 +216,9 @@ describe('SettingsModal', () => {
       .toHaveAccessibleDescription('Takes effect at the next start. Open the window with Ctrl+Alt+Space.');
     expect(screen.getByRole('checkbox', { name: 'Ask before closing the app' }))
       .toHaveAccessibleDescription("Applies to Alt+F4 and the window's close button.");
+    expect(clearList()).toHaveAccessibleDescription(
+      'Applies to encrypted snippets copied with Enter. Anything you copy in the meantime is left alone.',
+    );
     expect(screen.getByRole('spinbutton', { name: 'Delay between characters, ms' }))
       .toHaveAccessibleDescription('0 is the fastest. If characters go missing, try 10–50.');
     expect(screen.getByRole('combobox', { name: 'Theme' })).not.toHaveAttribute('aria-describedby');
@@ -223,6 +237,7 @@ describe('SettingsModal', () => {
       autostart: true,
       start_in_tray: true,
       confirm_on_close: false,
+      clear_clipboard_after_secs: 300,
       autotype_delay_ms: 30,
     });
     // The dialog is in German now: the saved language is German.
@@ -231,6 +246,7 @@ describe('SettingsModal', () => {
     expect(screen.getByRole('checkbox', { name: 'Mit Windows starten' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Minimiert im Infobereich starten' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Vor dem Beenden nachfragen' })).not.toBeChecked();
+    expect(clearList(CLEAR_LABEL_DE)).toHaveValue('300');
     expect(screen.getByRole('spinbutton', { name: 'Verzögerung zwischen Zeichen, ms' })).toHaveValue(30);
   });
 
@@ -288,6 +304,7 @@ describe('SettingsModal', () => {
   async function changeEverything() {
     fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), { target: { value: 'light' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Start with Windows' }));
+    fireEvent.change(clearList(), { target: { value: '300' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Delay between characters, ms' }), { target: { value: '40' } });
     // Last: the labels turn German.
     fireEvent.change(screen.getByRole('combobox', { name: 'Language' }), { target: { value: 'de' } });
@@ -345,6 +362,7 @@ describe('SettingsModal', () => {
     expect(screen.getByRole('combobox', { name: 'Theme' })).toHaveValue('dark');
     expect(screen.getByRole('combobox', { name: 'Language' })).toHaveValue('en');
     expect(screen.getByRole('checkbox', { name: 'Start with Windows' })).not.toBeChecked();
+    expect(clearList()).toHaveValue('60');
     expect(screen.getByRole('spinbutton', { name: 'Delay between characters, ms' })).toHaveValue(1);
   });
 
@@ -365,6 +383,7 @@ describe('SettingsModal', () => {
         autostart: true,
         start_in_tray: true,
         confirm_on_close: false,
+        clear_clipboard_after_secs: 300,
         autotype_delay_ms: 40,
       },
     ]);
@@ -447,6 +466,61 @@ describe('SettingsModal', () => {
     expect(delay).toHaveValue(12);
   });
 
+  // ── Clearing the clipboard after copying an encrypted snippet (TASK-58) ──
+
+  it('offers Never, 30 seconds, 1 minute and 5 minutes for clearing the clipboard', async () => {
+    await openSettings();
+    expect(Array.from(clearList().options).map((o) => [o.value, o.text])).toEqual([
+      ['0', 'Never'],
+      ['30', 'After 30 seconds'],
+      ['60', 'After 1 minute'],
+      ['300', 'After 5 minutes'],
+    ]);
+  });
+
+  it('shows 1 minute when the saved time is not one of the choices, as the backend counts it', async () => {
+    await openSettings({ clear_clipboard_after_secs: 45 });
+    expect(clearList()).toHaveValue('60');
+  });
+
+  it('shows 1 minute when the settings have no saved time', async () => {
+    await openSettings({ clear_clipboard_after_secs: undefined });
+    expect(clearList()).toHaveValue('60');
+  });
+
+  it('Save sends the chosen time in seconds, Never as 0', async () => {
+    const { saved, onClose } = await openSettings();
+    fireEvent.change(clearList(), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saved).toEqual([{ ...defaultSettings, clear_clipboard_after_secs: 0 }]);
+  });
+
+  it('Save keeps a saved Never', async () => {
+    const { saved } = await openSettings({ clear_clipboard_after_secs: 0 });
+    expect(clearList()).toHaveValue('0');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0].clear_clipboard_after_secs).toBe(0);
+  });
+
+  it('says it in Ukrainian in a Ukrainian interface', async () => {
+    await openSettings({ language: 'uk' });
+    const group = screen.getByRole('group', { name: 'Буфер обміну' });
+    const list = within(group).getByRole('combobox', {
+      name: 'Очищати буфер обміну після копіювання зашифрованого сніпета',
+    }) as HTMLSelectElement;
+    expect(Array.from(list.options).map((o) => o.text)).toEqual([
+      'Ніколи',
+      'Через 30 секунд',
+      'Через 1 хвилину',
+      'Через 5 хвилин',
+    ]);
+    expect(list).toHaveAccessibleDescription(
+      'Стосується зашифрованих сніпетів, скопійованих клавішею Enter. Те, що ви скопіюєте тим часом, лишиться.',
+    );
+  });
+
   // ── "Start with Windows" refused by Windows ───────────────────────────────
   // The backend keeps the previous value and saves the rest (save_settings_inner in
   // commands.rs); the dialog stays open and says so under the check box.
@@ -517,6 +591,7 @@ describe('SettingsModal', () => {
       ...defaultSettings,
       theme: 'light',
       language: 'de',
+      clear_clipboard_after_secs: 300,
       autotype_delay_ms: 40,
       autostart: false,
     });
@@ -656,6 +731,7 @@ describe('SettingsModal', () => {
     expect(screen.getByRole('combobox', { name: 'Design' })).toHaveValue('light');
     expect(screen.getByRole('combobox', { name: 'Sprache' })).toHaveValue('de');
     expect(screen.getByRole('checkbox', { name: 'Mit Windows starten' })).toBeChecked();
+    expect(clearList(CLEAR_LABEL_DE)).toHaveValue('300');
     expect(screen.getByRole('spinbutton', { name: 'Verzögerung zwischen Zeichen, ms' })).toHaveValue(40);
     expect(isLight()).toBe(true);
 
