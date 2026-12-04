@@ -5,9 +5,10 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-04T08:56:10Z'
-updated_date: '2026-12-04T10:00:46Z'
+updated_date: '2026-12-04T10:02:52Z'
 labels:
   - search keyboard
+milestone: m-10
 dependencies: []
 ordinal: 6000
 ---

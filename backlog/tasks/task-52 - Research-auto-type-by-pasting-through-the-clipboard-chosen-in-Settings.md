@@ -4,9 +4,10 @@ title: 'Research: auto-type by pasting through the clipboard, chosen in Settings
 status: To Do
 assignee: []
 created_date: '2026-12-04T08:26:37Z'
-updated_date: '2026-12-04T08:29:03Z'
+updated_date: '2026-12-04T10:05:23Z'
 labels:
   - research autotype settings
+milestone: m-11
 dependencies: []
 ordinal: 3000
 ---

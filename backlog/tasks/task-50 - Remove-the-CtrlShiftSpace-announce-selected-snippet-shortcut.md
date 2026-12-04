@@ -4,8 +4,10 @@ title: Remove the Ctrl+Shift+Space "announce selected snippet" shortcut
 status: To Do
 assignee: []
 created_date: '2026-12-04T08:21:29Z'
+updated_date: '2026-12-04T10:05:23Z'
 labels:
   - accessibility keyboard
+milestone: m-10
 dependencies: []
 ordinal: 1000
 ---

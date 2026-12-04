@@ -4,8 +4,10 @@ title: 'Research: exporting snippets (format, import, encrypted snippets)'
 status: To Do
 assignee: []
 created_date: '2026-12-04T08:32:28Z'
+updated_date: '2026-12-04T10:05:23Z'
 labels:
   - research export
+milestone: m-11
 dependencies: []
 ordinal: 4000
 ---

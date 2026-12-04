@@ -4,8 +4,10 @@ title: 'Research: shortcut to auto-type the selected snippet and then press Ente
 status: To Do
 assignee: []
 created_date: '2026-12-04T08:24:19Z'
+updated_date: '2026-12-04T10:05:23Z'
 labels:
   - research keyboard autotype
+milestone: m-11
 dependencies: []
 ordinal: 2000
 ---
