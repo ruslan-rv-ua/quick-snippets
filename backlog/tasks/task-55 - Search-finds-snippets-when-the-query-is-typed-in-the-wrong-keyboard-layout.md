@@ -1,9 +1,11 @@
 ---
 id: TASK-55
 title: Search finds snippets when the query is typed in the wrong keyboard layout
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-04T08:56:10Z'
+updated_date: '2026-12-04T09:24:52Z'
 labels:
   - search keyboard
 dependencies: []
@@ -41,3 +43,23 @@ The user decided not to create the optional "switch the layout when the window a
 - [ ] #4 New user-facing strings exist in en, uk and de (src/i18n/translations.ts)
 - [ ] #5 After changes to focus, dialogs or screen reader announcements: release exe rebuilt and `just smoke` passes (ask the user before running it)
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. New module src-tauri/src/keyboard_layouts.rs: read the installed layouts from Windows (GetKeyboardLayoutList; per layout MapVirtualKeyExW scan code -> key code and ToUnicodeEx with flag 4, "keep the keyboard state") for the 48 keys of the typing area (scan codes, i.e. physical keys) in 4 shift states (none, Shift, AltGr, Shift+AltGr). LayoutConverter: one char map per ordered pair of different layouts; characters a layout does not type stay. InstalledLayouts (in AppState) asks for the layout list at every search and reads the tables again only when the list changed.
+2. search.rs: results found as typed come first, exactly as before (same set, same order); after them the snippets found only with a word converted to another installed layout. Multi-word queries: each word as typed or converted (words typed in different layouts work). One word: best of its conversions, whole before split. Rewrite the matcher on char slices (no allocations, split fallback found in one pass) so that the extra variants cost nothing noticeable.
+3. Tests: fixtures en-US and Ukrainian (Enhanced) dumped from Windows 11, German from KBDGR (kbdlayout.info); tests on the real Windows tables; equivalence with a verbatim copy of the old search; timing report (ignored test).
+4. Docs: CHANGELOG [Unreleased], README.md / README_UK.md / README_DE.md, CLAUDE.md module table.
+5. Checks: npm run test:all, npm run lint, just format; release build copied to C:\5-quicksnippets\real_db\.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Progress (2026-12-04):
+- keyboard_layouts.rs reads the tables from Windows: on this computer en-US (HKL 0x04090409) and Ukrainian (Enhanced) (HKL 0xF0A80422) give exactly the expected tables (print_installed_tables, ignored test). German is not installed here; its fixture comes from kbdlayout.info/kbdgr (KBDGR.DLL), dead keys and Ctrl+Alt control codes left out as read_table leaves them out.
+- Conversion is by scan code (physical key), not by key code: the German "z" sits on the key of the English "y", so a German-typed "yoo" becomes "zoo" in English.
+- Order: results as typed first, exactly the old list (proved by tests against a verbatim copy of the old search on a generated corpus of titles and queries, with and without layouts); then the results found only through a converted word.
+- Speed (timing_report_search, release profile, 20,000 titles, en+uk+de): before 11-54 ms per query without layouts; now 10-13 ms with the three layouts. The old split fallback allocated two strings per split and searched the title for each split; it is now found in one pass (longest start and longest end of the word found in order), with the same result. Reading the installed tables: 0.4 ms once (2 layouts); checking the list again: ~1 microsecond.
+<!-- SECTION:NOTES:END -->
