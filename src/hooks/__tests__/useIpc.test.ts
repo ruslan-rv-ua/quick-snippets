@@ -65,6 +65,7 @@ const makeSettings = (overrides: Partial<Settings> = {}): Settings => ({
   sort_mode: 'modified',
   sort_direction: 'desc',
   clear_clipboard_after_secs: 60,
+  allow_encrypted_copy: false,
   ...overrides,
 });
 

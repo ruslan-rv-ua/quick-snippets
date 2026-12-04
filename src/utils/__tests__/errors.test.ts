@@ -3,11 +3,13 @@ import {
   asSentence,
   DAMAGE_TOAST_MS,
   DATABASE_DAMAGED,
+  ENCRYPTED_COPY_OFF,
   failureMessage,
   failureToast,
   ipcErrorToString,
   isDamage,
   isDatabaseDamaged,
+  isEncryptedCopyOff,
   isSnippetDamaged,
   isWrongPassword,
   parseContentTooLong,
@@ -155,6 +157,53 @@ describe('damage', () => {
     }
     expect(translations.uk.listDamaged).not.toBe(translations.en.listDamaged);
     expect(translations.de.listDamaged).not.toBe(translations.en.listDamaged);
+  });
+});
+
+// TASK-60: the fixed text of src-tauri/src/commands.rs (ENCRYPTED_COPY_OFF).
+describe('copying encrypted snippets turned off', () => {
+  it('knows the exact text of the backend', () => {
+    expect(ENCRYPTED_COPY_OFF).toBe('Copying encrypted snippets is turned off');
+    expect(isEncryptedCopyOff(ENCRYPTED_COPY_OFF)).toBe(true);
+  });
+
+  it.each([
+    ['other letters', 'copying encrypted snippets is turned off'],
+    ['more text', 'Copying encrypted snippets is turned off.'],
+    ['a wrong password', WRONG_PASSWORD],
+    ['damage', DATABASE_DAMAGED],
+  ])('%s is not that answer', (_, text) => {
+    expect(isEncryptedCopyOff(text)).toBe(false);
+  });
+
+  it('gives the reason in words of the app, in every language, for as long as any toast', () => {
+    const reasons = {
+      en: 'Could not copy the snippet. Reason: copying encrypted snippets is turned off in the settings.',
+      uk: 'Не вдалося скопіювати сніпет. Причина: копіювання зашифрованих сніпетів вимкнено в налаштуваннях.',
+      de: 'Das Snippet ließ sich nicht kopieren. Grund: Das Kopieren verschlüsselter Snippets ist in den Einstellungen ausgeschaltet.',
+    };
+    for (const lang of ['en', 'uk', 'de'] as const) {
+      const tf = translations[lang];
+      expect(failureMessage(tf.snippetCopyFailed, ENCRYPTED_COPY_OFF, tf)).toBe(reasons[lang]);
+      expect(failureToast(tf.snippetCopyFailed, ENCRYPTED_COPY_OFF, tf)).toEqual({
+        message: reasons[lang],
+        duration: undefined,
+      });
+    }
+  });
+
+  it('has the notice of the main window in every language, with Shift+Enter and the way to the setting', () => {
+    const words = {
+      en: ['Shift+Enter', 'Ctrl+Comma', 'Clipboard'],
+      uk: ['Shift+Enter', 'Ctrl+кома', 'Буфер обміну'],
+      de: ['Umschalt+Enter', 'Strg+Komma', 'Zwischenablage'],
+    };
+    for (const lang of ['en', 'uk', 'de'] as const) {
+      const notice = translations[lang].encryptedCopyOff;
+      for (const word of words[lang]) expect(notice).toContain(word);
+      // Said in words: screen readers skip a bare comma.
+      expect(notice).not.toContain('+,');
+    }
   });
 });
 

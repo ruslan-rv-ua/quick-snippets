@@ -44,6 +44,11 @@ pub struct Settings {
     /// never (`crate::secret_clipboard::clear_delay`). A settings file from before 0.4.0 has no
     /// such field and gets the default, 1 minute.
     pub clear_clipboard_after_secs: u64,
+    /// "Allow copying encrypted snippets" (TASK-60): whether Enter, or a click, may put the text of
+    /// an encrypted snippet into the clipboard (`crate::commands::activate_snippet_inner`). Off by
+    /// default, also for a settings file without this field (0.3.8 and older): Shift+Enter types
+    /// an encrypted snippet without the clipboard.
+    pub allow_encrypted_copy: bool,
 }
 
 impl Default for Settings {
@@ -59,6 +64,7 @@ impl Default for Settings {
             sort_mode: "modified".to_string(),
             sort_direction: "desc".to_string(),
             clear_clipboard_after_secs: crate::secret_clipboard::DEFAULT_CLEAR_AFTER_SECS,
+            allow_encrypted_copy: false,
         }
     }
 }
@@ -929,5 +935,50 @@ mod tests {
         assert!(json.contains(r#""clear_clipboard_after_secs":0"#), "{json}");
         let loaded: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(loaded.clear_clipboard_after_secs, 0);
+    }
+
+    // === Copying encrypted snippets with Enter: off by default (TASK-60) ===
+
+    #[test]
+    fn test_default_allow_encrypted_copy_is_off() {
+        assert!(!Settings::default().allow_encrypted_copy);
+    }
+
+    /// Settings files written before this setting existed: one of 0.3.8, and one with the
+    /// clearing time of TASK-58 only. Copying encrypted snippets is off in both, and the other
+    /// settings are read as they are.
+    #[test]
+    fn test_settings_file_without_allow_encrypted_copy_has_it_off() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("settings.json");
+        for json in [
+            r#"{"theme": "light", "autotype_delay_ms": 5, "sort_mode": "alphabetical"}"#,
+            r#"{"theme": "light", "clear_clipboard_after_secs": 300}"#,
+        ] {
+            std::fs::write(&path, json).unwrap();
+            let s = load_settings_from_path(&path).unwrap();
+            assert!(!s.allow_encrypted_copy, "{json}");
+            assert_eq!(s.theme, "light", "{json}");
+        }
+        assert_eq!(
+            load_settings_from_path(&path)
+                .unwrap()
+                .clear_clipboard_after_secs,
+            300
+        );
+    }
+
+    #[test]
+    fn test_settings_roundtrip_with_encrypted_copy_allowed() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("settings.json");
+        let s = Settings {
+            allow_encrypted_copy: true,
+            ..Default::default()
+        };
+        save_settings_to_path(&s, &path).unwrap();
+        let json = std::fs::read_to_string(&path).unwrap();
+        assert!(json.contains(r#""allow_encrypted_copy": true"#), "{json}");
+        assert_eq!(load_settings_from_path(&path).unwrap(), s);
     }
 }

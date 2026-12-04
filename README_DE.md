@@ -25,7 +25,7 @@ Vertrauliche Schnipsel können lokal mit AES-256-GCM verschlüsselt werden, soda
 - **Sofortiger Zugriff** — globaler Hotkey zeigt das Fenster aus jeder Anwendung
 - **Schnelle Suche** — unscharfe Suche (Fuzzy Search) filtert Ihre Schnipsel während der Eingabe, auch wenn Sie im falschen Tastaturlayout tippen
 - **Verschlüsselte Schnipsel** — schützen Sie vertrauliche Inhalte mit einem Passwort (AES-256-GCM-Verschlüsselung; der Schlüssel wird mit PBKDF2-HMAC-SHA256 und 600.000 Iterationen aus dem Passwort abgeleitet; Schlüssel verlassen nie Ihr Gerät)
-- **Schutz der Zwischenablage für verschlüsselte Schnipsel** — ein mit `Enter` kopierter verschlüsselter Schnipsel landet weder im Zwischenablageverlauf von Windows (`Win+V`) noch in der Cloud-Zwischenablage und wird nach 1 Minute aus der Zwischenablage entfernt; die Zeit lässt sich in den Einstellungen ändern oder das Leeren ausschalten
+- **Verschlüsselte Schnipsel bleiben aus der Zwischenablage** — `Enter` kopiert einen verschlüsselten Schnipsel nur, wenn Sie es in den Einstellungen erlauben (standardmäßig aus; `Umschalt+Enter` tippt ihn stattdessen). Eine erlaubte Kopie landet weder im Zwischenablageverlauf von Windows (`Win+V`) noch in der Cloud-Zwischenablage und wird nach 1 Minute aus der Zwischenablage entfernt; die Zeit lässt sich in den Einstellungen ändern oder das Leeren ausschalten
 - **Vollständige Tastatursteuerung** — jede Aktion hat ein Tastenkürzel; die Maus ist optional
 - **Screenreader-Unterstützung** — entwickelt für NVDA, JAWS und Windows Narrator
 - **Portabel** — kein Installer, kein `AppData` und keine Registry-Einträge, solange „Mit Windows starten“ aus ist; die gesamte App befindet sich in einem Ordner
@@ -89,7 +89,7 @@ Geben Sie ihm einen kurzen, einprägsamen Titel — danach werden Sie suchen. F�
 
 Den Titel im falschen Tastaturlayout getippt? Die Suche liest Ihre Eingabe auch so, als wäre sie auf denselben Tasten in jedem anderen in Windows installierten Tastaturlayout getippt. Ist zum Beispiel auch das englische Layout (USA) installiert, findet `yoo`, im deutschen Layout auf den Tasten von `zoo` getippt, trotzdem „zoo“; ebenso findet `іуфкср`, im ukrainischen Layout auf den Tasten von `search` getippt, „search“. Solche Treffer stehen nach den Schnipseln, die Ihre Eingabe so findet, wie Sie sie getippt haben. Das Suchfeld behält die getippten Zeichen, und Screenreader lesen sie so vor, wie Sie sie getippt haben; das Tastaturlayout selbst ändert sich nicht.
 
-Bei einem verschlüsselten Schnipsel fragt **Enter** zuerst nach dem Passwort. Der entschlüsselte Text kommt dann mit Markierungen in die Zwischenablage, durch die Windows ihn nicht in den Zwischenablageverlauf (`Win+V`) aufnimmt und nicht mit anderen Geräten synchronisiert. QuickSnippets entfernt ihn nach 1 Minute wieder aus der Zwischenablage, oder beim Beenden, falls Sie die App früher beenden. Entfernt wird nur diese Kopie: Kopieren Sie oder ein anderes Programm in der Zwischenzeit etwas anderes, bleibt es erhalten. Die Zeit lässt sich in den Einstellungen in der Gruppe „Zwischenablage“ ändern, dort lässt sich das Leeren auch ausschalten. Unverschlüsselte Schnipsel werden wie bisher kopiert, landen im Zwischenablageverlauf und bleiben in der Zwischenablage, bis etwas anderes kopiert wird.
+Verschlüsselte Schnipsel werden nur kopiert, wenn Sie es erlauben. Solange **Kopieren verschlüsselter Snippets erlauben** in den Einstellungen aus ist (so ist es voreingestellt), fragt **Enter** bei einem verschlüsselten Schnipsel nicht nach dem Passwort und kopiert nichts. Eine kurze Meldung sagt das und dass **Umschalt+Enter** den Schnipsel tippt; sie nennt auch, wo sich das Kopieren einschalten lässt. Screenreader lesen sie einmal vor. Ist das Kopieren erlaubt, fragt **Enter** zuerst nach dem Passwort. Der entschlüsselte Text kommt dann mit Markierungen in die Zwischenablage, durch die Windows ihn nicht in den Zwischenablageverlauf (`Win+V`) aufnimmt und nicht mit anderen Geräten synchronisiert. QuickSnippets entfernt ihn nach 1 Minute wieder aus der Zwischenablage, oder beim Beenden, falls Sie die App früher beenden. Entfernt wird nur diese Kopie: Kopieren Sie oder ein anderes Programm in der Zwischenzeit etwas anderes, bleibt es erhalten. Die Zeit lässt sich in den Einstellungen in der Gruppe „Zwischenablage“ ändern, dort lässt sich das Leeren auch ausschalten. Unverschlüsselte Schnipsel werden wie bisher kopiert, landen im Zwischenablageverlauf und bleiben in der Zwischenablage, bis etwas anderes kopiert wird.
 
 Alternativ können Sie **Umschalt+Enter** (statt **Enter**) drücken, um den Schnipsel direkt in das zuvor aktive Fenster einzutippen — ohne Zwischenablage. Das Fenster wird ausgeblendet, der Fokus kehrt zur Zielanwendung zurück, und der Text wird Zeichen für Zeichen eingegeben.
 
@@ -117,7 +117,7 @@ Das Anwendungssymbol befindet sich im System-Tray. Klicken Sie mit der rechten M
 |---|---|
 | Pfeil hoch / runter | Auswahl in der Schnipsel-Liste bewegen |
 | Pos1 / Ende | Zum ersten / letzten Schnipsel springen |
-| Enter | Ausgewählten Schnipsel in die Zwischenablage kopieren |
+| Enter | Ausgewählten Schnipsel in die Zwischenablage kopieren (einen verschlüsselten nur, wenn sein Kopieren in den Einstellungen erlaubt ist) |
 | Umschalt+Enter | Ausgewählten Schnipsel automatisch in die aktive Anwendung tippen |
 | Strg+N oder Einfügen | Neuen Schnipsel erstellen |
 | Strg+E | Ausgewählten Schnipsel bearbeiten |
@@ -164,7 +164,8 @@ Das Anwendungssymbol befindet sich im System-Tray. Klicken Sie mit der rechten M
 
 ### Zwischenablage
 
-- **Zwischenablage nach dem Kopieren eines verschlüsselten Snippets leeren**: Nie, Nach 30 Sekunden, Nach 1 Minute (Standard) oder Nach 5 Minuten. Gilt für verschlüsselte Schnipsel, die mit **Enter** kopiert wurden: Ist die Zeit um, leert QuickSnippets die Zwischenablage, aber nur, wenn sie noch diese Kopie enthält; was Sie oder ein anderes Programm in der Zwischenzeit kopiert haben, bleibt erhalten. Beenden Sie QuickSnippets vorher, entfernt es die Kopie beim Beenden. Kopien unverschlüsselter Schnipsel entfernt es nie.
+- **Kopieren verschlüsselter Snippets erlauben**: standardmäßig aus. Solange es aus ist, fragt **Enter** oder ein Klick auf einen verschlüsselten Schnipsel nicht nach dem Passwort und kopiert nichts; eine kurze Meldung sagt das und dass **Umschalt+Enter** den Schnipsel tippt. Schalten Sie es ein, wenn Sie einen verschlüsselten Schnipsel dort brauchen, wo das automatische Tippen nicht funktioniert, zum Beispiel in einem Fenster, das als Administrator läuft: Dort fügen Sie ihn dann mit **Strg+V** ein. Unverschlüsselte Schnipsel werden unabhängig von dieser Einstellung kopiert.
+- **Zwischenablage nach dem Kopieren eines verschlüsselten Snippets leeren**: Nie, Nach 30 Sekunden, Nach 1 Minute (Standard) oder Nach 5 Minuten. Gilt für verschlüsselte Schnipsel, die mit **Enter** kopiert wurden, also nur, wenn ihr Kopieren erlaubt ist; die Zeit lässt sich auch vorher wählen. Ist die Zeit um, leert QuickSnippets die Zwischenablage, aber nur, wenn sie noch diese Kopie enthält; was Sie oder ein anderes Programm in der Zwischenzeit kopiert haben, bleibt erhalten. Beenden Sie QuickSnippets vorher, entfernt es die Kopie beim Beenden. Kopien unverschlüsselter Schnipsel entfernt es nie.
 
 ### Automatisch tippen
 

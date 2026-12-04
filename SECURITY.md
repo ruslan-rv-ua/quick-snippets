@@ -66,7 +66,9 @@ Versions 0.1.0 to 0.2.1 stored the same base64 data without a marker and derived
 
 ### Clipboard
 
-When you copy an encrypted snippet with Enter, its decrypted text has to pass through the Windows clipboard. QuickSnippets limits where it goes and how long it stays:
+Enter copies an encrypted snippet only while **Allow copying encrypted snippets** is on (Settings → Clipboard). It is off by default, also for a settings file from an earlier version. While it is off, Enter on an encrypted snippet asks for no password, decrypts nothing and leaves the clipboard alone; the part of QuickSnippets that decrypts (the Rust backend) refuses such a copy too, whatever the window asks for. Auto-type (`Shift+Enter`) types encrypted snippets without the clipboard, whatever this setting says.
+
+When you allow copying, the decrypted text of an encrypted snippet copied with Enter has to pass through the Windows clipboard. QuickSnippets limits where it goes and how long it stays:
 
 - **Kept out of clipboard history and the cloud clipboard.** The text is written together with the clipboard formats `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` (0), `CanUploadToCloudClipboard` (0) and `Clipboard Viewer Ignore`, in the same clipboard session and before the text. Windows then leaves the text out of clipboard history (`Win+V`) and does not sync it to your other devices; clipboard managers that respect these formats skip it too.
 - **Cleared after a set time.** By default the clipboard is emptied 1 minute after the copy (Settings → Clipboard: Never, After 30 seconds, After 1 minute or After 5 minutes). It is emptied only while it still holds that copy, judged by the Windows clipboard sequence number: anything copied since, by you or another program, is left alone. If another program has the clipboard open at that moment, QuickSnippets tries again a little later. A clearing still waiting when you quit QuickSnippets is done as it quits.
@@ -86,11 +88,11 @@ There is no rate limiting on password attempts at the UI level. If an attacker g
 
 ### Memory Safety
 
-Although Rust provides memory safety guarantees, the application stores decrypted plaintext in memory while it is being worked with. **Mitigation**: Snippets are copied to the clipboard (not displayed on screen) and the plaintext is zeroized after use.
+Although Rust provides memory safety guarantees, the application stores decrypted plaintext in memory while it is being worked with. **Mitigation**: Decrypted text is never displayed on screen: it is typed (`Shift+Enter`) or, if you allow it, copied to the clipboard, and the plaintext is zeroized after use.
 
 ### Decrypted Text in the Clipboard
 
-Until it is cleared, the decrypted text of an encrypted snippet copied with Enter is in the clipboard, where any program running in your Windows session can read it, and a clipboard manager that ignores the formats described under [Clipboard](#clipboard) may keep a copy. With the clearing set to Never, the text stays until something else replaces it. **Mitigation**: Keep the clearing on and pick the shortest time that works for you, or use auto-type (`Shift+Enter`), which does not use the clipboard.
+If you allow copying encrypted snippets, the decrypted text of one copied with Enter is in the clipboard until it is cleared, where any program running in your Windows session can read it, and a clipboard manager that ignores the formats described under [Clipboard](#clipboard) may keep a copy. With the clearing set to Never, the text stays until something else replaces it. **Mitigation**: Leave copying encrypted snippets off, as it is by default, and use auto-type (`Shift+Enter`), which does not use the clipboard. If you need copying, keep the clearing on and pick the shortest time that works for you.
 
 ### No Perfect Forward Secrecy
 
@@ -184,7 +186,8 @@ For security inquiries:
 
 ### Version 0.4.0
 
-- An encrypted snippet copied with Enter is kept out of Windows clipboard history and the cloud clipboard
+- Enter copies an encrypted snippet only if "Allow copying encrypted snippets" is on; it is off by default, also after an update, and the backend refuses such a copy while it is off
+- A copy you allow is kept out of Windows clipboard history and the cloud clipboard
 - That copy is cleared from the clipboard after 1 minute by default (configurable, and only while the clipboard still holds it), and at quit
 
 ### Version 0.3.0

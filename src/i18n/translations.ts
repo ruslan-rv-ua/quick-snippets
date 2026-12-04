@@ -41,6 +41,12 @@ export interface TranslationMap {
   autotypeErrorNoEvents: string;
   saveSuccess: string;
   deleteSuccess: string;
+  /**
+   * A notice in the main window when Enter, or a click, on an encrypted snippet copies nothing
+   * because "Allow copying encrypted snippets" is off (TASK-60): what to do instead, and where to
+   * turn copying on. Ctrl+Comma in words: screen readers skip a bare comma.
+   */
+  encryptedCopyOff: string;
 
   // ── Snippet form labels ──────────────────────────────────────────────────
   titleLabel: string;
@@ -90,6 +96,11 @@ export interface TranslationMap {
   /** The reason when one snippet is damaged (the backend's SNIPPET_DAMAGED). */
   snippetDamaged: string;
   /**
+   * The reason when the backend refuses to copy an encrypted snippet because copying them is
+   * turned off (its ENCRYPTED_COPY_OFF), ended as a sentence.
+   */
+  encryptedCopyOffReason: string;
+  /**
    * Above the list when damage of the database cut it short. Replaces "no snippets yet" and
    * "no results", which would not be true.
    */
@@ -117,12 +128,15 @@ export interface TranslationMap {
   startInTrayLabel: string;
   autostartLabel: string;
   confirmOnCloseLabel: string;
+  allowEncryptedCopyLabel: string;
   clearClipboardLabel: string;
   autotypeDelayLabel: string;
   /** Hints shown under a setting and read after it by screen readers. */
   autostartHint: string;
   startInTrayHint: string;
   confirmOnCloseHint: string;
+  allowEncryptedCopyHint: string;
+  /** Also says that the clearing applies only while copying encrypted snippets is allowed. */
   clearClipboardHint: string;
   autotypeDelayHint: string;
   /** The choices of "Clear the clipboard after copying an encrypted snippet". */
@@ -212,6 +226,8 @@ const en: TranslationMap = {
   autotypeErrorNoEvents: 'Auto-type failed: no events were sent. Target app may require elevation',
   saveSuccess: 'Saved',
   deleteSuccess: 'Deleted',
+  encryptedCopyOff:
+    'Copying encrypted snippets is turned off. Shift+Enter types the snippet. You can turn copying on in Settings (Ctrl+Comma), in the Clipboard group.',
 
   // Form labels
   titleLabel: 'Title',
@@ -237,6 +253,7 @@ const en: TranslationMap = {
   restartToRepair:
     'Restart QuickSnippets: at start-up it checks the database and offers to save the snippets that can still be read.',
   snippetDamaged: 'this snippet is damaged and cannot be read.',
+  encryptedCopyOffReason: 'copying encrypted snippets is turned off in the settings.',
   listDamaged:
     'Not all snippets are shown: the snippet database is damaged. Restart QuickSnippets: at start-up it checks the database and offers to save the snippets that can still be read.',
   snippetAutotypeFailed: (reason) => `Could not type the snippet. Reason: ${reason}`,
@@ -262,13 +279,16 @@ const en: TranslationMap = {
   startInTrayLabel: 'Start minimized to the tray',
   autostartLabel: 'Start with Windows',
   confirmOnCloseLabel: 'Ask before closing the app',
+  allowEncryptedCopyLabel: 'Allow copying encrypted snippets',
   clearClipboardLabel: 'Clear the clipboard after copying an encrypted snippet',
   autotypeDelayLabel: 'Delay between characters, ms',
   autostartHint: 'Takes effect the next time you sign in to Windows.',
   startInTrayHint: 'Takes effect at the next start. Open the window with Ctrl+Alt+Space.',
   confirmOnCloseHint: "Applies to Alt+F4 and the window's close button.",
+  allowEncryptedCopyHint:
+    'With this on, Enter copies the decrypted text to the clipboard, where other programs can read it until it is cleared. Shift+Enter types encrypted snippets without the clipboard.',
   clearClipboardHint:
-    'Applies to encrypted snippets copied with Enter. Anything you copy in the meantime is left alone.',
+    'Applies to encrypted snippets copied with Enter, so only while copying them is allowed. Anything you copy in the meantime is left alone.',
   autotypeDelayHint: '0 is the fastest. If characters go missing, try 10–50.',
   clearClipboardNever: 'Never',
   clearClipboardAfter30s: 'After 30 seconds',
@@ -299,7 +319,7 @@ const en: TranslationMap = {
     main: [
       { keys: 'Arrow Up / Down', action: 'Move the selection in the snippet list' },
       { keys: 'Home / End', action: 'Jump to the first / last snippet' },
-      { keys: 'Enter', action: 'Copy the selected snippet to the clipboard' },
+      { keys: 'Enter', action: 'Copy the selected snippet to the clipboard; an encrypted one only if copying it is allowed in Settings' },
       { keys: 'Shift+Enter', action: 'Auto-type the selected snippet into the active application' },
       { keys: 'Ctrl+N or Insert', action: 'Create a new snippet' },
       { keys: 'Ctrl+E', action: 'Edit the selected snippet' },
@@ -381,6 +401,8 @@ const uk: TranslationMap = {
   autotypeErrorNoEvents: 'Помилка автодруку: жодна подія не надіслана. Цільовий застосунок може вимагати прав адміністратора',
   saveSuccess: 'Збережено',
   deleteSuccess: 'Видалено',
+  encryptedCopyOff:
+    'Копіювання зашифрованих сніпетів вимкнено. Shift+Enter надрукує сніпет. Увімкнути копіювання можна в налаштуваннях (Ctrl+кома), у групі «Буфер обміну».',
 
   // Form labels
   titleLabel: 'Назва',
@@ -406,6 +428,7 @@ const uk: TranslationMap = {
   restartToRepair:
     'Перезапустіть QuickSnippets: під час запуску програма перевірить базу й запропонує зберегти сніпети, які ще вдається прочитати.',
   snippetDamaged: 'цей сніпет пошкоджений, його не вдається прочитати.',
+  encryptedCopyOffReason: 'копіювання зашифрованих сніпетів вимкнено в налаштуваннях.',
   listDamaged:
     'Показано не всі сніпети: база сніпетів пошкоджена. Перезапустіть QuickSnippets: під час запуску програма перевірить базу й запропонує зберегти сніпети, які ще вдається прочитати.',
   snippetAutotypeFailed: (reason) => `Не вдалося надрукувати сніпет. Причина: ${reason}`,
@@ -431,13 +454,16 @@ const uk: TranslationMap = {
   startInTrayLabel: 'Запускати згорнутим у трей',
   autostartLabel: 'Запускати разом з Windows',
   confirmOnCloseLabel: 'Питати перед закриттям програми',
+  allowEncryptedCopyLabel: 'Дозволити копіювати зашифровані сніпети',
   clearClipboardLabel: 'Очищати буфер обміну після копіювання зашифрованого сніпета',
   autotypeDelayLabel: 'Затримка між символами, мс',
   autostartHint: 'Діє з наступного входу в Windows.',
   startInTrayHint: 'Діє з наступного запуску. Вікно відкривається клавішами Ctrl+Alt+Space.',
   confirmOnCloseHint: 'Стосується Alt+F4 і кнопки закриття вікна.',
+  allowEncryptedCopyHint:
+    'Якщо позначено, Enter копіює розшифрований текст у буфер обміну, де його можуть прочитати інші програми, доки буфер не очищено. Shift+Enter друкує зашифровані сніпети без буфера обміну.',
   clearClipboardHint:
-    'Стосується зашифрованих сніпетів, скопійованих клавішею Enter. Те, що ви скопіюєте тим часом, лишиться.',
+    'Стосується зашифрованих сніпетів, скопійованих клавішею Enter, тож діє лише тоді, коли їх копіювання дозволено. Те, що ви скопіюєте тим часом, лишиться.',
   autotypeDelayHint: '0 — найшвидше. Якщо символи губляться, спробуйте 10–50.',
   clearClipboardNever: 'Ніколи',
   clearClipboardAfter30s: 'Через 30 секунд',
@@ -468,7 +494,7 @@ const uk: TranslationMap = {
     main: [
       { keys: 'Стрілка Вгору / Вниз', action: 'Рухатися списком сніпетів' },
       { keys: 'Home / End', action: 'Перейти до першого / останнього сніпета' },
-      { keys: 'Enter', action: 'Скопіювати вибраний сніпет у буфер обміну' },
+      { keys: 'Enter', action: 'Скопіювати вибраний сніпет у буфер обміну; зашифрований — лише якщо його копіювання дозволено в налаштуваннях' },
       { keys: 'Shift+Enter', action: 'Надрукувати вибраний сніпет в активній програмі (автодрук)' },
       { keys: 'Ctrl+N або Insert', action: 'Створити новий сніпет' },
       { keys: 'Ctrl+E', action: 'Редагувати вибраний сніпет' },
@@ -545,6 +571,8 @@ const de: TranslationMap = {
   autotypeErrorNoEvents: 'Automatisches Tippen fehlgeschlagen: Keine Ereignisse gesendet. Zielprogramm erfordert möglicherweise erhöhte Rechte',
   saveSuccess: 'Gespeichert',
   deleteSuccess: 'Gelöscht',
+  encryptedCopyOff:
+    'Das Kopieren verschlüsselter Snippets ist ausgeschaltet. Umschalt+Enter tippt das Snippet. Einschalten können Sie es in den Einstellungen (Strg+Komma) in der Gruppe „Zwischenablage“.',
 
   // Form labels
   titleLabel: 'Titel',
@@ -570,6 +598,7 @@ const de: TranslationMap = {
   restartToRepair:
     'Starten Sie QuickSnippets neu: Beim Start prüft es die Datenbank und bietet an, die noch lesbaren Snippets zu sichern.',
   snippetDamaged: 'Dieses Snippet ist beschädigt und kann nicht gelesen werden.',
+  encryptedCopyOffReason: 'Das Kopieren verschlüsselter Snippets ist in den Einstellungen ausgeschaltet.',
   listDamaged:
     'Nicht alle Snippets werden angezeigt: Die Snippet-Datenbank ist beschädigt. Starten Sie QuickSnippets neu: Beim Start prüft es die Datenbank und bietet an, die noch lesbaren Snippets zu sichern.',
   snippetAutotypeFailed: (reason) => `Das Snippet ließ sich nicht automatisch tippen. Grund: ${reason}`,
@@ -595,13 +624,16 @@ const de: TranslationMap = {
   startInTrayLabel: 'Minimiert im Infobereich starten',
   autostartLabel: 'Mit Windows starten',
   confirmOnCloseLabel: 'Vor dem Beenden nachfragen',
+  allowEncryptedCopyLabel: 'Kopieren verschlüsselter Snippets erlauben',
   clearClipboardLabel: 'Zwischenablage nach dem Kopieren eines verschlüsselten Snippets leeren',
   autotypeDelayLabel: 'Verzögerung zwischen Zeichen, ms',
   autostartHint: 'Gilt ab der nächsten Anmeldung bei Windows.',
   startInTrayHint: 'Gilt ab dem nächsten Start. Das Fenster öffnet sich mit Strg+Alt+Space.',
   confirmOnCloseHint: 'Gilt für Alt+F4 und die Schließen-Schaltfläche des Fensters.',
+  allowEncryptedCopyHint:
+    'Ist dies eingeschaltet, kopiert Enter den entschlüsselten Text in die Zwischenablage, wo andere Programme ihn lesen können, bis sie geleert wird. Umschalt+Enter tippt verschlüsselte Snippets ohne Zwischenablage.',
   clearClipboardHint:
-    'Gilt für verschlüsselte Snippets, die mit Enter kopiert wurden. Was Sie zwischendurch kopieren, bleibt erhalten.',
+    'Gilt für verschlüsselte Snippets, die mit Enter kopiert wurden, also nur, wenn ihr Kopieren erlaubt ist. Was Sie zwischendurch kopieren, bleibt erhalten.',
   autotypeDelayHint: '0 ist am schnellsten. Wenn Zeichen fehlen, 10–50 versuchen.',
   clearClipboardNever: 'Nie',
   clearClipboardAfter30s: 'Nach 30 Sekunden',
@@ -632,7 +664,7 @@ const de: TranslationMap = {
     main: [
       { keys: 'Pfeil hoch / runter', action: 'Auswahl in der Schnipsel-Liste bewegen' },
       { keys: 'Pos1 / Ende', action: 'Zum ersten / letzten Schnipsel springen' },
-      { keys: 'Enter', action: 'Ausgewählten Schnipsel in die Zwischenablage kopieren' },
+      { keys: 'Enter', action: 'Ausgewählten Schnipsel in die Zwischenablage kopieren; einen verschlüsselten nur, wenn sein Kopieren in den Einstellungen erlaubt ist' },
       { keys: 'Umschalt+Enter', action: 'Ausgewählten Schnipsel automatisch in die aktive Anwendung tippen' },
       { keys: 'Strg+N oder Einfügen', action: 'Neuen Schnipsel erstellen' },
       { keys: 'Strg+E', action: 'Ausgewählten Schnipsel bearbeiten' },

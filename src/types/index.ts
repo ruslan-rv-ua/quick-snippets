@@ -80,6 +80,12 @@ export interface Settings {
    * (secret_clipboard.rs `clear_delay`).
    */
   clear_clipboard_after_secs: number;
+  /**
+   * "Allow copying encrypted snippets" (TASK-60): whether Enter, or a click, copies an encrypted
+   * snippet. Off by default, also for settings files without it; while it is off the backend
+   * refuses such a copy (`ENCRYPTED_COPY_OFF` in src/utils/errors.ts).
+   */
+  allow_encrypted_copy: boolean;
 }
 
 /** Which change of "Start with Windows" Windows refused (commands.rs `AutostartError`). */

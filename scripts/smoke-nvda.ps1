@@ -22,10 +22,14 @@
       quits its own copy through the exit confirmation and starts it again with the
       same data folder, to check what a restart keeps.
     - Clipboard text is restored at the end. Test values are kept out of Windows
-      clipboard history when the script runs in Windows PowerShell (STA). The copy of an
-      encrypted snippet must carry the four marks that keep it out of clipboard history,
-      before its text, and a plain snippet none; the test reads only the names of the
-      formats for that. Quitting the test copy must leave the clipboard empty (TASK-58).
+      clipboard history when the script runs in Windows PowerShell (STA). The test copy
+      starts with «Дозволити копіювати зашифровані сніпети» off, as every settings file of
+      0.3.8 and older has it: Enter on the encrypted snippet must then leave the clipboard as
+      it is and show a notice, and Shift+Enter must type it (TASK-60). The test then turns
+      copying on from the keyboard. The copy of an encrypted snippet must carry the four marks
+      that keep it out of clipboard history, before its text, and a plain snippet none; the
+      test reads only the names of the formats for that. Quitting the test copy must leave
+      the clipboard empty (TASK-58).
     - Only the part of nvda.log written during this run is read.
     - While the app is hidden, focus stays in a small test window owned by this
       script, so NVDA does not describe your other programs into the report.
@@ -156,8 +160,16 @@ $UI = @{
     StartInTrayHint   = 'Діє з наступного запуску. Вікно відкривається клавішами Ctrl+Alt+Space'
     ConfirmOnClose    = 'Питати перед закриттям програми'
     ConfirmOnCloseHint = 'Стосується Alt+F4 і кнопки закриття вікна'
+    # Off in the test copy at first: its settings have no such field, as those of 0.3.8 (TASK-60).
+    AllowEncryptedCopy = 'Дозволити копіювати зашифровані сніпети'
+    AllowEncryptedCopyHint = 'Якщо позначено, Enter копіює розшифрований текст у буфер обміну, де його можуть прочитати інші програми, доки буфер не очищено. Shift+Enter друкує зашифровані сніпети без буфера обміну'
+    # The notice after Enter on an encrypted snippet while copying is off (encryptedCopyOff), in
+    # three parts, in case NVDA says them apart; the last part without the quotes «».
+    EncryptedCopyOffStart = 'Копіювання зашифрованих сніпетів вимкнено'
+    EncryptedCopyOffTypes = 'Shift+Enter надрукує сніпет'
+    EncryptedCopyOffWhere = 'Увімкнути копіювання можна в налаштуваннях (Ctrl+кома)'
     ClearClipboard    = 'Очищати буфер обміну після копіювання зашифрованого сніпета'
-    ClearClipboardHint = 'Стосується зашифрованих сніпетів, скопійованих клавішею Enter. Те, що ви скопіюєте тим часом, лишиться'
+    ClearClipboardHint = 'Стосується зашифрованих сніпетів, скопійованих клавішею Enter, тож діє лише тоді, коли їх копіювання дозволено. Те, що ви скопіюєте тим часом, лишиться'
     # The default choice: the settings of the test copy have no such field, as those of 0.3.8.
     ClearAfter1m      = 'Через 1 хвилину'
     AutotypeDelay     = 'Затримка між символами'
@@ -193,7 +205,7 @@ $HelpActions = @(
     'Показати вікно QuickSnippets'
     'Рухатися списком сніпетів'
     'Перейти до першого / останнього сніпета'
-    'Скопіювати вибраний сніпет у буфер обміну'
+    'Скопіювати вибраний сніпет у буфер обміну; зашифрований — лише якщо його копіювання дозволено в налаштуваннях'
     'Надрукувати вибраний сніпет в активній програмі'
     'Створити новий сніпет'
     'Редагувати вибраний сніпет'
@@ -848,6 +860,14 @@ function Get-TargetText {
     return [string]$script:TargetSync.Text
 }
 
+# Empties the text box of the home window, which has the focus. Ctrl+A selects nothing in that
+# box (seen in TASK-60: the text stayed, and Delete at its end removed nothing), so the line is
+# selected from its end with Shift+Home.
+function Clear-TargetText {
+    Send-Keys 'End', 'Shift+Home', 'Delete'
+    $null = Wait-Until 'тестове поле порожнє' { (Get-TargetText) -eq '' } 3
+}
+
 function Stop-Target {
     if ($script:TargetSync -and $script:TargetSync.Handle -ne [IntPtr]::Zero) {
         $null = [QsSmokeNative]::PostMessage($script:TargetSync.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)  # WM_CLOSE
@@ -1178,6 +1198,8 @@ try {
         # 7: a value that no label or hint of the settings dialog contains, so the
         # settings steps can check that NVDA reads the value of the delay field.
         autotype_delay_ms = 7; sort_mode = 'modified'; sort_direction = 'desc'
+        # No clear_clipboard_after_secs and no allow_encrypted_copy, as in a file of 0.3.8: the
+        # clearing gets its default (1 minute) and copying encrypted snippets is off.
     }
     # No BOM: serde_json rejects it.
     [IO.File]::WriteAllText((Join-Path $dataDir 'settings.json'), ($settings | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
@@ -1423,8 +1445,7 @@ try {
 
     Invoke-Step 'Shift+Enter друкує сніпет в інше вікно' {
         Enter-Target
-        Send-Keys 'Ctrl+A', 'Delete'
-        $null = Wait-Until 'тестове поле порожнє' { (Get-TargetText) -eq '' } 3
+        Clear-TargetText
         Show-App
         Send-Keys 'Down', 'Shift+Enter'
         Wait-Until 'текст надруковано в тестовому вікні' { (Get-TargetText) -eq $Data.PlainEdited }
@@ -1451,12 +1472,103 @@ try {
         }
     } -ExpectCount @{ ($UI.Saved) = 1; ($Data.SecretTitle) = 1 } -Expect $UI.Encrypted -ExpectAny $Role.List -Forbid (@($Data.PlainTitle, $Role.Blank) + $FocusNoise)
 
-    Invoke-Step 'Enter на зашифрованому сніпеті питає пароль' {
+    # For the steps with the settings dialog.
+    $settingsFile = Join-Path $dataDir 'settings.json'
+    $readSettings = { Get-Content -Raw -Encoding UTF8 $settingsFile | ConvertFrom-Json }
+    $assertSaved = {
+        param([string]$Theme, [string]$Language)
+        $s = & $readSettings
+        if ($s.theme -ne $Theme -or $s.language -ne $Language) {
+            throw "у settings.json тема «$($s.theme)», мова «$($s.language)», а мали бути «$Theme» і «$Language»"
+        }
+    }
+    $tabTo = {
+        param([string]$Id, [string]$What)
+        Send-Keys 'Tab'
+        Wait-Until "фокус на «$What»" { & $hasFocus $Id }
+    }
+    $secretItem = {
+        Find-Element (& $appWin) -Name ('{0} ({1})' -f $Data.SecretTitle, $UI.Encrypted) -Type ([System.Windows.Automation.ControlType]::ListItem)
+    }
+    $secretSelected = {
+        $item = & $secretItem
+        $item -and $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected
+    }
+    $copyOffNotice = { Find-TextLike "$($UI.EncryptedCopyOffStart)*" }
+    $allowCopyState = {
+        $box = Find-Element (& $appWin) -Id 'settings-allow-encrypted-copy'
+        $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState.ToString()
+    }
+
+    # «Дозволити копіювати зашифровані сніпети» is off: the settings of the test copy have no such
+    # field, as those of 0.3.8 (TASK-60). Enter asks for no password and copies nothing; a notice
+    # without a button, read once, says that Shift+Enter types the snippet and where copying is
+    # turned on. The window stays, with NVDA on the snippet.
+    Invoke-Step 'Копіювання зашифрованих вимкнено: Enter не питає пароль, NVDA один раз читає повідомлення, буфер обміну без змін, вікно лишається' {
         Set-ClipText $Data.Sentinel
         Send-Keys 'Enter'
-        Wait-Until 'фокус у полі пароля' { Test-HasFocus (Find-Element (Get-AppWindow) -Id 'pwd-input') }
+        Wait-Until 'повідомлення про вимкнене копіювання' { & $copyOffNotice }
+        # Time enough for a password dialog to open, if Enter still asked for the password.
+        Start-Sleep -Milliseconds 500
+        $script:StepInfo = "повідомлення: $((& $copyOffNotice).Current.Name)"
+        if (Find-Element (& $appWin) -Id 'pwd-input') { throw 'Enter відкрив діалог пароля' }
+        if ((Get-ClipText) -ne $Data.Sentinel) { throw 'буфер обміну змінився' }
+        if (-not (Test-AppReady)) { throw 'вікно сховалося або фокус пішов з нього' }
+        if (-not (Test-HasFocus (& $secretItem))) { throw 'фокус пішов із зашифрованого сніпета' }
+    } -ExpectCount @{ ($UI.EncryptedCopyOffStart) = 1 } -Expect $UI.EncryptedCopyOffTypes, $UI.EncryptedCopyOffWhere -Forbid (@($UI.EnterPassword, $UI.Copied, $UI.CopyFailedStart) + $FocusNoise)
+
+    # What the notice offers: Shift+Enter types an encrypted snippet after its password whatever
+    # the setting, without the clipboard.
+    Invoke-Step 'Shift+Enter друкує зашифрований сніпет в інше вікно, хоча копіювання вимкнено; буфер обміну без змін' {
+        Enter-Target
+        Clear-TargetText
+        Show-App
+        # The encrypted snippet, changed last, is the first one: selected at the show.
+        Wait-Until 'вибрано зашифрований сніпет' { & $secretSelected }
+        Send-Keys 'Shift+Enter'
+        Wait-Until 'фокус у полі пароля' { Test-HasFocus (Find-Element (& $appWin) -Id 'pwd-input') }
+        Send-Text $Data.Password
+        # Send-Text pastes through the clipboard: put the sentinel back for the check below.
+        Set-ClipText $Data.Sentinel
+        Send-Keys 'Enter'
+        Wait-Until 'текст надруковано в тестовому вікні' { (Get-TargetText) -eq $Data.SecretText }
+        if ((Get-ClipText) -ne $Data.Sentinel) { throw 'буфер обміну змінився' }
+    } -Expect $UI.EnterPassword -Forbid $UI.WrongPassword, $UI.EncryptedCopyOffStart
+
+    # Copying is turned on from the keyboard, as a user does: a toggle through UI Automation may
+    # move the keyboard inside WebView2 for a moment, and NVDA would then say "application".
+    Invoke-Step 'Ctrl+, і Tab до прапорця «Питати перед закриттям програми»' {
+        Show-App
+        Send-Keys 'Ctrl+Comma'
+        Wait-Until 'фокус у списку «Тема»' { & $hasFocus 'settings-theme' }
+        Send-Keys 'Tab', 'Tab', 'Tab', 'Tab'
+        Wait-Until 'фокус на «Питати перед закриттям програми»' { & $hasFocus 'settings-confirm' }
+    } -Expect $UI.Settings, $UI.ConfirmOnClose
+
+    # The first control of the group «Буфер обміну».
+    Invoke-Step 'Tab: прапорець «Дозволити копіювати зашифровані сніпети» з групою, не позначений, з підказкою' {
+        & $tabTo 'settings-allow-encrypted-copy' $UI.AllowEncryptedCopy
+        if ((& $allowCopyState) -ne 'Off') { throw 'прапорець позначено, хоча в settings.json такого налаштування немає' }
+    } -Expect $UI.GroupClipboard, $UI.AllowEncryptedCopy, $UI.AllowEncryptedCopyHint -ExpectAny $Role.Grouping, $Role.CheckBox, $Role.NotChecked
+
+    Invoke-Step 'Пробіл позначає прапорець, Ctrl+Enter зберігає: у settings.json копіювання зашифрованих дозволено, решта як була' {
+        Send-Keys 'Space'
+        Wait-Until 'прапорець позначено' { (& $allowCopyState) -eq 'On' }
+        Send-Keys 'Ctrl+Enter'
+        Wait-Until 'копіювання зашифрованих дозволено в settings.json' { (& $readSettings).allow_encrypted_copy -eq $true }
+        Wait-Until 'діалог закрито, фокус у головному вікні' { -not (Find-Element (& $appWin) -Id 'settings-theme') -and (Test-AppReady) }
+        & $assertSaved 'dark' 'uk'
+        $s = & $readSettings
+        if ($s.autotype_delay_ms -ne 7 -or $s.clear_clipboard_after_secs -ne 60) { throw 'збереження змінило інші налаштування' }
+    } -ExpectAny $Role.Checked -Forbid (@($Role.NotChecked) + $FocusNoise)
+
+    Invoke-Step 'Копіювання дозволено: Enter на зашифрованому сніпеті питає пароль, буфер обміну без змін' {
+        Wait-Until 'вибрано зашифрований сніпет' { & $secretSelected }
+        Set-ClipText $Data.Sentinel
+        Send-Keys 'Enter'
+        Wait-Until 'фокус у полі пароля' { Test-HasFocus (Find-Element (& $appWin) -Id 'pwd-input') }
         if ((Get-ClipText) -ne $Data.Sentinel) { throw 'буфер обміну змінився ще до введення пароля' }
-    } -Expect $UI.EnterPassword
+    } -Expect $UI.EnterPassword -Forbid $UI.EncryptedCopyOffStart
 
     Invoke-Step 'Невірний пароль: помилка, фокус лишається в полі' {
         Send-Text $Data.WrongPassword
@@ -1508,21 +1620,6 @@ try {
 
     # Settings dialog: what NVDA says on opening and at every Tab stop, in the visual
     # order, and that Escape brings back the theme and language without saving.
-    $settingsFile = Join-Path $dataDir 'settings.json'
-    $readSettings = { Get-Content -Raw -Encoding UTF8 $settingsFile | ConvertFrom-Json }
-    $assertSaved = {
-        param([string]$Theme, [string]$Language)
-        $s = & $readSettings
-        if ($s.theme -ne $Theme -or $s.language -ne $Language) {
-            throw "у settings.json тема «$($s.theme)», мова «$($s.language)», а мали бути «$Theme» і «$Language»"
-        }
-    }
-    $tabTo = {
-        param([string]$Id, [string]$What)
-        Send-Keys 'Tab'
-        Wait-Until "фокус на «$What»" { & $hasFocus $Id }
-    }
-
     Invoke-Step 'Ctrl+, відкриває налаштування: назва, версія, група, список «Тема»' {
         Show-App
         Send-Keys 'Ctrl+Comma'
@@ -1547,9 +1644,16 @@ try {
         & $tabTo 'settings-confirm' $UI.ConfirmOnClose
     } -Expect $UI.ConfirmOnClose, $UI.ConfirmOnCloseHint -ExpectAny $Role.CheckBox, $Role.NotChecked
 
+    # Turned on in the steps above. Its hint also says «позначено»: «не позначено» must not be said.
+    Invoke-Step 'Tab: прапорець «Дозволити копіювати зашифровані сніпети» з групою, позначений, з підказкою' {
+        & $tabTo 'settings-allow-encrypted-copy' $UI.AllowEncryptedCopy
+        if ((& $allowCopyState) -ne 'On') { throw 'прапорець не позначено, хоча копіювання дозволено' }
+    } -Expect $UI.GroupClipboard, $UI.AllowEncryptedCopy, $UI.AllowEncryptedCopyHint -ExpectAny $Role.Grouping, $Role.CheckBox, $Role.Checked -Forbid $Role.NotChecked
+
+    # The same group, named at the check box above (up to TASK-60 it was named here).
     Invoke-Step 'Tab: список «Очищати буфер обміну…» зі значенням «Через 1 хвилину» і підказкою' {
         & $tabTo 'settings-clear-clipboard' $UI.ClearClipboard
-    } -Expect $UI.GroupClipboard, $UI.ClearClipboard, $UI.ClearAfter1m, $UI.ClearClipboardHint -ExpectAny $Role.ComboBox
+    } -Expect $UI.ClearClipboard, $UI.ClearAfter1m, $UI.ClearClipboardHint -ExpectAny $Role.ComboBox
 
     Invoke-Step 'Tab: поле «Затримка між символами» зі значенням і підказкою' {
         & $tabTo 'settings-autotype-delay' $UI.AutotypeDelay
@@ -2125,6 +2229,7 @@ try {
 
     # Copied just before quitting: its clearing (after 1 minute) still waits when the app quits,
     # and the quit must do it (TASK-58). Up to the quit the steps write nothing to the clipboard.
+    # Copying encrypted snippets has been allowed since it was turned on in the steps above.
     Invoke-Step 'Enter на зашифрованому сніпеті перед виходом: розшифрований текст у буфері обміну' {
         Send-Keys 'Enter'
         Wait-Until 'фокус у полі пароля' { Test-HasFocus (Find-Element (Get-AppWindow) -Id 'pwd-input') }
@@ -2412,7 +2517,7 @@ if ($script:NvdaErrors.Count) {
     $lines.Add("Помилки в лозі NVDA під час тесту: $($script:NvdaErrors.Count). Перша: $($script:NvdaErrors[0])")
 }
 # Hints and the app version in Settings reach NVDA as object descriptions.
-$descriptionTexts = @($UI.AppVersion, $UI.AutostartHint, $UI.StartInTrayHint, $UI.ConfirmOnCloseHint, $UI.AutotypeDelayHint)
+$descriptionTexts = @($UI.AppVersion, $UI.AutostartHint, $UI.StartInTrayHint, $UI.ConfirmOnCloseHint, $UI.AllowEncryptedCopyHint, $UI.ClearClipboardHint, $UI.AutotypeDelayHint)
 $missedDescription = $false
 foreach ($r in $Results) {
     foreach ($c in $r.Checks) {
