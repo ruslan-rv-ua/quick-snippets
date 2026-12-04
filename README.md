@@ -29,7 +29,7 @@ Sensitive snippets can be encrypted locally with AES-256-GCM so that only you �
 ## Features
 
 - **Instant access** — global hotkey shows the window from any application
-- **Fast search** — fuzzy search filters your snippets as you type
+- **Fast search** — fuzzy search filters your snippets as you type, even when you type in the wrong keyboard layout
 - **Encrypted snippets** — protect sensitive content with a password (AES-256-GCM encryption, keys never leave your device)
 - **Fully keyboard-driven** — every action has a shortcut; mouse is optional
 - **Screen reader support** — built for NVDA, JAWS, and Windows Narrator from day one
@@ -91,6 +91,8 @@ Give it a short, memorable title — that's what you search by. Paste or type th
 3. Use **Arrow Up / Down** to move through results.
 4. Press **Enter** to copy the selected snippet to the clipboard.
 5. Switch to your target application and paste (**Ctrl+V**).
+
+Typed the title in the wrong keyboard layout? The search also reads your query as typed on the same keys in each other keyboard layout installed in Windows. For example, `іуфкср`, typed with the Ukrainian layout on the keys of `search`, still finds "search". These results come after the snippets that your query finds as typed. The search box keeps the letters you typed, and screen readers read them as typed; the keyboard layout itself does not change.
 
 Alternatively, press **Shift+Enter** (instead of **Enter**) to auto-type the snippet directly into the previously active window — without using the clipboard. The window hides, focus returns to the target app, and the text is typed character by character.
 
