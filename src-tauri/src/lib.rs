@@ -4,6 +4,7 @@ pub mod commands;
 pub mod crypto;
 pub mod db;
 pub mod error_dialogs;
+pub mod keyboard_layouts;
 pub mod paths;
 pub mod search;
 pub mod settings;
@@ -407,6 +408,7 @@ pub fn run() {
             settings: Mutex::new(app_settings),
             pending_notification: Mutex::new(None),
             close_confirmation_pending: AtomicBool::new(false),
+            keyboard_layouts: Default::default(),
         })
         .manage(startup_gate)
         .invoke_handler(tauri::generate_handler![

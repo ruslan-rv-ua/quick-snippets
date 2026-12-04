@@ -1,5 +1,6 @@
 // IPC command handlers
 
+use crate::keyboard_layouts::LayoutConverter;
 use crate::{crypto, db, search};
 use rusqlite::Connection;
 use zeroize::Zeroizing;
@@ -38,6 +39,8 @@ pub struct AppState {
     /// When `true`, the exit-confirmation dialog is visible — blur must NOT
     /// hide the window, otherwise the user cannot click Cancel.
     pub close_confirmation_pending: AtomicBool,
+    /// The keyboard layouts installed in Windows, for a query typed in the wrong layout.
+    pub keyboard_layouts: crate::keyboard_layouts::InstalledLayouts,
 }
 
 impl AppState {
@@ -78,6 +81,7 @@ impl AppState {
             settings: Mutex::new(crate::settings::Settings::default()),
             pending_notification: Mutex::new(None),
             close_confirmation_pending: AtomicBool::new(false),
+            keyboard_layouts: Default::default(),
         }
     }
 }
@@ -109,10 +113,16 @@ pub struct SnippetListView {
     pub damaged: bool,
 }
 
-pub fn search_snippets_inner(conn: &Connection, query: &str) -> Result<SnippetListView, String> {
+/// The snippets `query` finds; `layouts` converts a query typed in another keyboard layout
+/// (`search::search`).
+pub fn search_snippets_inner(
+    conn: &Connection,
+    query: &str,
+    layouts: &LayoutConverter,
+) -> Result<SnippetListView, String> {
     let listing = db::list_snippets_for_search(conn);
     Ok(SnippetListView {
-        items: search::search(query, &listing.rows),
+        items: search::search(query, &listing.rows, layouts),
         damaged: listing.damaged,
     })
 }
@@ -459,8 +469,9 @@ pub mod tauri_commands {
         query: String,
         state: State<AppState>,
     ) -> Result<SnippetListView, String> {
+        let layouts = state.keyboard_layouts.converter();
         let conn = state.conn.lock().map_err(|e| e.to_string())?;
-        search_snippets_inner(&conn, &query)
+        search_snippets_inner(&conn, &query, &layouts)
     }
 
     #[tauri::command]
@@ -706,7 +717,9 @@ mod tests {
         let conn = setup();
         db::create_snippet(&conn, "alpha", b"content1".to_vec(), false).unwrap();
         db::create_snippet(&conn, "beta test", b"content2".to_vec(), false).unwrap();
-        let results = search_snippets_inner(&conn, "").unwrap().items;
+        let results = search_snippets_inner(&conn, "", &LayoutConverter::default())
+            .unwrap()
+            .items;
         assert_eq!(results.len(), 2);
     }
 
@@ -715,9 +728,32 @@ mod tests {
         let conn = setup();
         db::create_snippet(&conn, "alpha", b"c1".to_vec(), false).unwrap();
         db::create_snippet(&conn, "beta", b"c2".to_vec(), false).unwrap();
-        let results = search_snippets_inner(&conn, "alp").unwrap().items;
+        let results = search_snippets_inner(&conn, "alp", &LayoutConverter::default())
+            .unwrap()
+            .items;
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].title, "alpha");
+    }
+
+    #[test]
+    fn test_search_snippets_finds_query_typed_in_another_layout() {
+        use crate::keyboard_layouts::test_tables::{en_us, uk};
+
+        let conn = setup();
+        db::create_snippet(&conn, "Search engines", b"c1".to_vec(), false).unwrap();
+        db::create_snippet(&conn, "Привіт", b"c2".to_vec(), true).unwrap();
+        let layouts = LayoutConverter::new(&[en_us(), uk()]);
+        let found = search_snippets_inner(&conn, "іуфкср", &layouts)
+            .unwrap()
+            .items;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].title, "Search engines");
+        let found = search_snippets_inner(&conn, "ghbdsn", &layouts)
+            .unwrap()
+            .items;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].title, "Привіт");
+        assert!(found[0].is_encrypted);
     }
 
     // === get_snippet_by_id ===
@@ -1244,7 +1280,10 @@ mod tests {
             "Content too long (65537 bytes, max 65536 bytes)"
         );
         assert!(
-            search_snippets_inner(&conn, "").unwrap().items.is_empty(),
+            search_snippets_inner(&conn, "", &LayoutConverter::default())
+                .unwrap()
+                .items
+                .is_empty(),
             "nothing is stored"
         );
     }
@@ -1306,7 +1345,10 @@ mod tests {
             "Content too long for an encrypted snippet (49106 bytes, max 49105 bytes)"
         );
         assert!(
-            search_snippets_inner(&conn, "").unwrap().items.is_empty(),
+            search_snippets_inner(&conn, "", &LayoutConverter::default())
+                .unwrap()
+                .items
+                .is_empty(),
             "nothing is stored"
         );
     }
@@ -1402,7 +1444,10 @@ mod tests {
                 "Title must be 3 to 50 characters (51 characters)"
             );
             assert!(
-                search_snippets_inner(&conn, "").unwrap().items.is_empty(),
+                search_snippets_inner(&conn, "", &LayoutConverter::default())
+                    .unwrap()
+                    .items
+                    .is_empty(),
                 "nothing is stored"
             );
         }
@@ -1498,7 +1543,9 @@ mod tests {
         let conn = setup();
         let id = db::create_snippet(&conn, "to delete", b"data".to_vec(), false).unwrap();
         delete_snippet_inner(&conn, id).unwrap();
-        let results = search_snippets_inner(&conn, "").unwrap().items;
+        let results = search_snippets_inner(&conn, "", &LayoutConverter::default())
+            .unwrap()
+            .items;
         assert_eq!(results.len(), 0);
     }
 
@@ -1739,13 +1786,17 @@ mod tests {
     fn test_full_flow_create_search_activate_delete() {
         let conn = setup();
         let id = create_snippet_inner(&conn, "my test", "hello world", "").unwrap();
-        let results = search_snippets_inner(&conn, "test").unwrap().items;
+        let results = search_snippets_inner(&conn, "test", &LayoutConverter::default())
+            .unwrap()
+            .items;
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].id, id);
         let content = activate_snippet_get_content(&conn, id, "").unwrap();
         assert_eq!(String::from_utf8(content.to_vec()).unwrap(), "hello world");
         delete_snippet_inner(&conn, id).unwrap();
-        let results = search_snippets_inner(&conn, "").unwrap().items;
+        let results = search_snippets_inner(&conn, "", &LayoutConverter::default())
+            .unwrap()
+            .items;
         assert_eq!(results.len(), 0);
     }
 
@@ -1767,7 +1818,11 @@ mod tests {
                 .unwrap()
                 .damaged
         );
-        assert!(!search_snippets_inner(&healthy, "сніпет").unwrap().damaged);
+        assert!(
+            !search_snippets_inner(&healthy, "сніпет", &LayoutConverter::default())
+                .unwrap()
+                .damaged
+        );
         drop(healthy);
 
         damage_middle_leaf(&path, COUNT);
@@ -1783,7 +1838,7 @@ mod tests {
                 .unwrap()
                 .damaged
         );
-        let found = search_snippets_inner(&conn, "сніпет").unwrap();
+        let found = search_snippets_inner(&conn, "сніпет", &LayoutConverter::default()).unwrap();
         assert!(found.damaged);
         assert_eq!(found.items.len(), sorted.items.len());
     }
