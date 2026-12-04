@@ -121,6 +121,7 @@ describe('App: keyboard shortcuts help (F1)', () => {
             autotype_delay_ms: 0,
             sort_mode: 'modified',
             sort_direction: 'desc',
+            clear_clipboard_after_secs: 60,
           };
         case 'search_snippets':
         case 'get_sorted_snippets':
@@ -274,6 +275,7 @@ describe('App: Delete in the search box', () => {
             autotype_delay_ms: 0,
             sort_mode: 'modified',
             sort_direction: 'desc',
+            clear_clipboard_after_secs: 60,
           };
         case 'search_snippets':
         case 'get_sorted_snippets':
@@ -337,6 +339,7 @@ describe('App: where the screen reader is', () => {
             autotype_delay_ms: 0,
             sort_mode: 'modified',
             sort_direction: 'desc',
+            clear_clipboard_after_secs: 60,
           };
         case 'search_snippets': {
           const query = String((args as { query?: string } | undefined)?.query ?? '').toLowerCase();
@@ -499,6 +502,7 @@ describe('App: telling the backend that the page is ready', () => {
     autotype_delay_ms: 0,
     sort_mode: 'alphabetical',
     sort_direction: 'asc',
+    clear_clipboard_after_secs: 60,
   };
   const snippets = [{ id: 1, title: 'Greeting', score: 0, matched_positions: [], is_encrypted: false }];
 
@@ -618,6 +622,7 @@ describe('App: the keyboard moves inside the window, or the window hides', () =>
             autotype_delay_ms: 0,
             sort_mode: 'modified',
             sort_direction: 'desc',
+            clear_clipboard_after_secs: 60,
           };
         case 'search_snippets': {
           const query = (args as { query: string }).query.toLowerCase();
@@ -714,6 +719,7 @@ describe('App: where focus goes after a dialog changes the list', () => {
             autotype_delay_ms: 0,
             sort_mode: 'modified',
             sort_direction: 'desc',
+            clear_clipboard_after_secs: 60,
           };
         case 'search_snippets':
         case 'get_sorted_snippets':
@@ -859,6 +865,7 @@ describe('App: a damaged snippet database', () => {
             autotype_delay_ms: 0,
             sort_mode: 'modified',
             sort_direction: 'desc',
+            clear_clipboard_after_secs: 60,
           };
         case 'search_snippets':
         case 'get_sorted_snippets':
@@ -966,6 +973,7 @@ describe('App: a failed copy, auto-type, opening for editing or reading of the s
             autotype_delay_ms: 1,
             sort_mode: 'modified',
             sort_direction: 'desc',
+            clear_clipboard_after_secs: 60,
           };
         case 'search_snippets':
         case 'get_sorted_snippets':

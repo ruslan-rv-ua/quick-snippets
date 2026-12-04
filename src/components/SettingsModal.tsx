@@ -36,10 +36,19 @@ interface DialogValues {
   autostart: boolean;
   start_in_tray: boolean;
   confirm_on_close: boolean;
+  clear_clipboard_after_secs: number;
   autotype_delay_ms: number;
 }
 
 const MAX_AUTOTYPE_DELAY_MS = 1000;
+
+/**
+ * The choices of "Clear the clipboard after copying an encrypted snippet", in seconds (0: never),
+ * and the default. The same as `CLEAR_AFTER_CHOICES_SECS` and `DEFAULT_CLEAR_AFTER_SECS` in
+ * src-tauri/src/secret_clipboard.rs: change them together.
+ */
+const CLEAR_AFTER_CHOICES_SECS: readonly number[] = [0, 30, 60, 300];
+const DEFAULT_CLEAR_AFTER_SECS = 60;
 const TITLE_ID = 'settings-modal-title';
 const VERSION_ID = 'settings-version';
 
@@ -49,6 +58,13 @@ function toLanguagePreference(raw: string): LanguagePreference {
 
 function toDelay(raw: string): number {
   return Math.max(0, Math.min(MAX_AUTOTYPE_DELAY_MS, Math.floor(Number(raw) || 0)));
+}
+
+/** A value that is not one of the choices (a settings file changed by hand) counts as the
+ *  default, as in the backend. */
+function toClearAfter(raw: number | string): number {
+  const secs = Number(raw);
+  return CLEAR_AFTER_CHOICES_SECS.includes(secs) ? secs : DEFAULT_CLEAR_AFTER_SECS;
 }
 
 function hintId(controlId: string): string {
@@ -152,6 +168,7 @@ export function SettingsModal({
           autostart: s.autostart,
           start_in_tray: s.start_in_tray,
           confirm_on_close: s.confirm_on_close,
+          clear_clipboard_after_secs: toClearAfter(s.clear_clipboard_after_secs),
           autotype_delay_ms: s.autotype_delay_ms,
         });
       })
@@ -329,6 +346,30 @@ export function SettingsModal({
             checked={values.confirm_on_close}
             onChange={(e) => update({ confirm_on_close: e.target.checked })}
           />
+        </SettingsRow>
+      </SettingsGroup>
+
+      <SettingsGroup title={t('settingsClipboardGroup')}>
+        <SettingsRow
+          controlId="settings-clear-clipboard"
+          label={t('clearClipboardLabel')}
+          hint={t('clearClipboardHint')}
+        >
+          <div className="select-wrap">
+            <select
+              id="settings-clear-clipboard"
+              aria-describedby={hintId('settings-clear-clipboard')}
+              value={values.clear_clipboard_after_secs}
+              onChange={(e) =>
+                update({ clear_clipboard_after_secs: toClearAfter(e.target.value) })
+              }
+            >
+              <option value={0}>{t('clearClipboardNever')}</option>
+              <option value={30}>{t('clearClipboardAfter30s')}</option>
+              <option value={60}>{t('clearClipboardAfter1m')}</option>
+              <option value={300}>{t('clearClipboardAfter5m')}</option>
+            </select>
+          </div>
         </SettingsRow>
       </SettingsGroup>
 

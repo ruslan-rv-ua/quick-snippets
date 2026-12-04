@@ -74,6 +74,12 @@ export interface Settings {
   autotype_delay_ms: number;
   sort_mode: string;
   sort_direction: string;
+  /**
+   * "Clear the clipboard after copying an encrypted snippet": seconds after the copy, 0 for
+   * never. One of 0, 30, 60 (the default) and 300; any other value counts as 60
+   * (secret_clipboard.rs `clear_delay`).
+   */
+  clear_clipboard_after_secs: number;
 }
 
 /** Which change of "Start with Windows" Windows refused (commands.rs `AutostartError`). */

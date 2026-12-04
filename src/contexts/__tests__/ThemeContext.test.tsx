@@ -26,6 +26,7 @@ const fullSettings = (theme: string) => ({
   autotype_delay_ms: 30,
   sort_mode: 'alphabetical',
   sort_direction: 'asc',
+  clear_clipboard_after_secs: 60,
 });
 
 /** Mocks get_settings from an in-memory store that save_settings updates. */

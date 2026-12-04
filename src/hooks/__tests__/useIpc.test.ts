@@ -64,6 +64,7 @@ const makeSettings = (overrides: Partial<Settings> = {}): Settings => ({
   autotype_delay_ms: 0,
   sort_mode: 'modified',
   sort_direction: 'desc',
+  clear_clipboard_after_secs: 60,
   ...overrides,
 });
 
