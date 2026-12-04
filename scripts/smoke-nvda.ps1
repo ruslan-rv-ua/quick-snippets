@@ -860,6 +860,14 @@ function Get-TargetText {
     return [string]$script:TargetSync.Text
 }
 
+# Empties the text box of the home window, which has the focus. Ctrl+A selects nothing in that
+# box (seen in TASK-60: the text stayed, and Delete at its end removed nothing), so the line is
+# selected from its end with Shift+Home.
+function Clear-TargetText {
+    Send-Keys 'End', 'Shift+Home', 'Delete'
+    $null = Wait-Until 'тестове поле порожнє' { (Get-TargetText) -eq '' } 3
+}
+
 function Stop-Target {
     if ($script:TargetSync -and $script:TargetSync.Handle -ne [IntPtr]::Zero) {
         $null = [QsSmokeNative]::PostMessage($script:TargetSync.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)  # WM_CLOSE
@@ -1437,8 +1445,7 @@ try {
 
     Invoke-Step 'Shift+Enter друкує сніпет в інше вікно' {
         Enter-Target
-        Send-Keys 'Ctrl+A', 'Delete'
-        $null = Wait-Until 'тестове поле порожнє' { (Get-TargetText) -eq '' } 3
+        Clear-TargetText
         Show-App
         Send-Keys 'Down', 'Shift+Enter'
         Wait-Until 'текст надруковано в тестовому вікні' { (Get-TargetText) -eq $Data.PlainEdited }
@@ -1514,8 +1521,7 @@ try {
     # the setting, without the clipboard.
     Invoke-Step 'Shift+Enter друкує зашифрований сніпет в інше вікно, хоча копіювання вимкнено; буфер обміну без змін' {
         Enter-Target
-        Send-Keys 'Ctrl+A', 'Delete'
-        $null = Wait-Until 'тестове поле порожнє' { (Get-TargetText) -eq '' } 3
+        Clear-TargetText
         Show-App
         # The encrypted snippet, changed last, is the first one: selected at the show.
         Wait-Until 'вибрано зашифрований сніпет' { & $secretSelected }
