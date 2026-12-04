@@ -2511,7 +2511,7 @@ if ($script:NvdaErrors.Count) {
     $lines.Add("Помилки в лозі NVDA під час тесту: $($script:NvdaErrors.Count). Перша: $($script:NvdaErrors[0])")
 }
 # Hints and the app version in Settings reach NVDA as object descriptions.
-$descriptionTexts = @($UI.AppVersion, $UI.AutostartHint, $UI.StartInTrayHint, $UI.ConfirmOnCloseHint, $UI.AutotypeDelayHint)
+$descriptionTexts = @($UI.AppVersion, $UI.AutostartHint, $UI.StartInTrayHint, $UI.ConfirmOnCloseHint, $UI.AllowEncryptedCopyHint, $UI.ClearClipboardHint, $UI.AutotypeDelayHint)
 $missedDescription = $false
 foreach ($r in $Results) {
     foreach ($c in $r.Checks) {
