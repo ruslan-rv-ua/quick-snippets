@@ -23,7 +23,7 @@ Vertrauliche Schnipsel können lokal mit AES-256-GCM verschlüsselt werden, soda
 ## Funktionen
 
 - **Sofortiger Zugriff** — globaler Hotkey zeigt das Fenster aus jeder Anwendung
-- **Schnelle Suche** — unscharfe Suche (Fuzzy Search) filtert Ihre Schnipsel während der Eingabe
+- **Schnelle Suche** — unscharfe Suche (Fuzzy Search) filtert Ihre Schnipsel während der Eingabe, auch wenn Sie im falschen Tastaturlayout tippen
 - **Verschlüsselte Schnipsel** — schützen Sie vertrauliche Inhalte mit einem Passwort (AES-256-GCM-Verschlüsselung; der Schlüssel wird mit PBKDF2-HMAC-SHA256 und 600.000 Iterationen aus dem Passwort abgeleitet; Schlüssel verlassen nie Ihr Gerät)
 - **Vollständige Tastatursteuerung** — jede Aktion hat ein Tastenkürzel; die Maus ist optional
 - **Screenreader-Unterstützung** — entwickelt für NVDA, JAWS und Windows Narrator
@@ -86,6 +86,8 @@ Geben Sie ihm einen kurzen, einprägsamen Titel — danach werden Sie suchen. F�
 4. Drücken Sie **Enter**, um den ausgewählten Schnipsel in die Zwischenablage zu kopieren.
 5. Wechseln Sie zu Ihrer Zielanwendung und fügen Sie ihn ein (**Strg+V**).
 
+Den Titel im falschen Tastaturlayout getippt? Die Suche liest Ihre Eingabe auch so, als wäre sie auf denselben Tasten in jedem anderen in Windows installierten Tastaturlayout getippt. Ist zum Beispiel auch das englische Layout (USA) installiert, findet `yoo`, im deutschen Layout auf den Tasten von `zoo` getippt, trotzdem „zoo“; ebenso findet `іуфкср`, im ukrainischen Layout auf den Tasten von `search` getippt, „search“. Solche Treffer stehen nach den Schnipseln, die Ihre Eingabe so findet, wie Sie sie getippt haben. Das Suchfeld behält die getippten Zeichen, und Screenreader lesen sie so vor, wie Sie sie getippt haben; das Tastaturlayout selbst ändert sich nicht.
+
 Alternativ können Sie **Umschalt+Enter** (statt **Enter**) drücken, um den Schnipsel direkt in das zuvor aktive Fenster einzutippen — ohne Zwischenablage. Das Fenster wird ausgeblendet, der Fokus kehrt zur Zielanwendung zurück, und der Text wird Zeichen für Zeichen eingegeben.
 
 Das QuickSnippets-Fenster blendet sich automatisch aus, wenn Sie zu einer anderen Anwendung wechseln.
@@ -124,7 +126,6 @@ Das Anwendungssymbol befindet sich im System-Tray. Klicken Sie mit der rechten M
 | Strg+Umschalt+2 | Nach Änderungsdatum sortieren (erneut drücken für Richtungswechsel) |
 | Strg+Umschalt+3 | Alphabetisch sortieren (erneut drücken für Richtungswechsel) |
 | Strg+Umschalt+4 | Nach letzter Verwendung sortieren (erneut drücken für Richtungswechsel) |
-| Strg+Umschalt+Space | Ausgewählten Schnipsel ansagen (Screenreader) |
 | F1 | Hilfe zu den Tastenkürzeln anzeigen |
 | Esc | Modal schließen / Suche leeren |
 | Alt+F4 | Anwendung beenden |
