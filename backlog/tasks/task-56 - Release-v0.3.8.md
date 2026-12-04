@@ -1,9 +1,11 @@
 ---
 id: TASK-56
 title: Release v0.3.8
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-04T11:22:24Z'
+updated_date: '2026-12-04T11:23:33Z'
 labels:
   - release model-sonnet effort-medium
 milestone: m-10

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.3.8 - 2026-12-04
+
 ### Added
 - The search now also finds snippets when the query was typed in the wrong keyboard layout. It reads the query as typed on the same keys in each other keyboard layout installed in Windows: `іуфкср`, typed with the Ukrainian layout on the keys of `search`, finds "search", and `ghbdsn`, typed with the English layout, finds "Привіт". This works for any layouts you have installed, for example English, Ukrainian and German, also when the words of a query were typed in different layouts. The snippets that the query finds as typed still come first, in the same order as before; the ones found through another layout come after them. Nothing changes in Windows, the layout stays as it is, and there is nothing to turn on. The search box still shows, and screen readers still read, the letters as you typed them.
 
