@@ -791,6 +791,60 @@ mod tests {
     }
 
     #[test]
+    fn test_wrong_layout_query_finds_every_snippet_the_intended_query_finds() {
+        // Every two words of three languages as titles, each pair of words once in each order.
+        let words = [
+            "search",
+            "prompt",
+            "zoo",
+            "yes",
+            "address",
+            "привіт",
+            "адреса",
+            "лист",
+            "дякую",
+            "grüße",
+            "straße",
+            "über",
+            "köln",
+        ];
+        let mut items = Vec::new();
+        for first in words {
+            for second in words {
+                if first != second {
+                    items.push((items.len() as i64, format!("{first} {second}"), false));
+                }
+            }
+        }
+        let layouts = en_uk_de();
+        // Each query typed on the keys of the intended one in another layout: "Ukrainian for
+        // English" is typed with the Ukrainian layout and meant in English.
+        for (typed, intended) in [
+            ("іуфкср", "search"), // Ukrainian for English
+            ("ghbdsn", "привіт"), // English for Ukrainian
+            ("flhtcf", "адреса"), // English for Ukrainian
+            ("yoo", "zoo"),       // German for English
+            ("zes", "yes"),       // English for German
+            ("[ber", "über"),     // English for German
+            ("пкх-у", "grüße"),   // Ukrainian for German
+            ("k;ln", "köln"),     // English for German
+            ("іуфкср ghbdsn", "search привіт"),
+            ("зкщ лист", "pro лист"),
+        ] {
+            let found = ids(&search(typed, &items, &layouts));
+            let wanted = ids(&search(intended, &items, &layouts));
+            assert!(!wanted.is_empty(), "{intended:?} finds something");
+            for id in &wanted {
+                assert!(
+                    found.contains(id),
+                    "{typed:?} finds {:?} like {intended:?}",
+                    items[*id as usize].1
+                );
+            }
+        }
+    }
+
+    #[test]
     fn test_snippet_found_as_typed_is_listed_once() {
         let items = snippets(&[(1, "search іуфкср", false)]);
         let results = search("іуфкср", &items, &en_uk_de());
