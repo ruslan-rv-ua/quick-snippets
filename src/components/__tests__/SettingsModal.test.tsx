@@ -20,6 +20,7 @@ const defaultSettings: Settings = {
   language: 'en',
   window_state: { x: 120, y: 80, width: 700, height: 540 },
   autotype_delay_ms: 1,
+  autotype_method: 'type',
   sort_mode: 'alphabetical',
   sort_direction: 'asc',
   clear_clipboard_after_secs: 60,
@@ -116,6 +117,9 @@ const clearList = (name = CLEAR_LABEL) =>
 /** The check box "Allow copying encrypted snippets" (TASK-60). */
 const COPY_LABEL = translations.en.allowEncryptedCopyLabel;
 const copyBox = (name = COPY_LABEL) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+/** The list "Auto-type method" (TASK-59). */
+const methodList = (name = translations.en.autotypeMethodLabel) =>
+  screen.getByRole('combobox', { name }) as HTMLSelectElement;
 
 describe('SettingsModal', () => {
   beforeEach(() => {
@@ -191,6 +195,7 @@ describe('SettingsModal', () => {
     expect(within(clipboard).getByRole('combobox', { name: CLEAR_LABEL })).toBeInTheDocument();
 
     const autotype = screen.getByRole('group', { name: 'Auto-type' });
+    expect(within(autotype).getByRole('combobox', { name: 'Auto-type method' })).toBeInTheDocument();
     expect(within(autotype).getByRole('spinbutton', { name: 'Delay between characters, ms' })).toBeInTheDocument();
   });
 
@@ -207,6 +212,7 @@ describe('SettingsModal', () => {
       'settings-confirm',
       'settings-allow-encrypted-copy',
       'settings-clear-clipboard',
+      'settings-autotype-method',
       'settings-autotype-delay',
       'settings-cancel',
       'settings-save',
@@ -223,13 +229,16 @@ describe('SettingsModal', () => {
     expect(screen.getByRole('checkbox', { name: 'Ask before closing the app' }))
       .toHaveAccessibleDescription("Applies to Alt+F4 and the window's close button.");
     expect(copyBox()).toHaveAccessibleDescription(
-      'With this on, Enter copies the decrypted text to the clipboard, where other programs can read it until it is cleared. Shift+Enter types encrypted snippets without the clipboard.',
+      'With this on, Enter copies the decrypted text to the clipboard, where other programs can read it until it is cleared. While it is off, Shift+Enter types encrypted snippets without the clipboard, whatever the auto-type method.',
     );
     expect(clearList()).toHaveAccessibleDescription(
       'Applies to encrypted snippets copied with Enter, so only while copying them is allowed. Anything you copy in the meantime is left alone.',
     );
+    expect(methodList()).toHaveAccessibleDescription(
+      'Pasting is instant and keeps the text exactly as it is; the clipboard then gets back what it held. Encrypted snippets are pasted only while copying them is allowed (Clipboard group), otherwise typed.',
+    );
     expect(screen.getByRole('spinbutton', { name: 'Delay between characters, ms' }))
-      .toHaveAccessibleDescription('0 is the fastest. If characters go missing, try 10–50.');
+      .toHaveAccessibleDescription('For typing character by character. 0 is the fastest; if characters go missing, try 10–50.');
     expect(screen.getByRole('combobox', { name: 'Theme' })).not.toHaveAttribute('aria-describedby');
     expect(screen.getByRole('combobox', { name: 'Language' })).not.toHaveAttribute('aria-describedby');
   });
@@ -248,6 +257,7 @@ describe('SettingsModal', () => {
       confirm_on_close: false,
       allow_encrypted_copy: true,
       clear_clipboard_after_secs: 300,
+      autotype_method: 'paste',
       autotype_delay_ms: 30,
     });
     // The dialog is in German now: the saved language is German.
@@ -258,6 +268,7 @@ describe('SettingsModal', () => {
     expect(screen.getByRole('checkbox', { name: 'Vor dem Beenden nachfragen' })).not.toBeChecked();
     expect(copyBox('Kopieren verschlüsselter Snippets erlauben')).toBeChecked();
     expect(clearList(CLEAR_LABEL_DE)).toHaveValue('300');
+    expect(methodList('Methode für automatisches Tippen')).toHaveValue('paste');
     expect(screen.getByRole('spinbutton', { name: 'Verzögerung zwischen Zeichen, ms' })).toHaveValue(30);
   });
 
@@ -524,7 +535,7 @@ describe('SettingsModal', () => {
     const box = within(group).getByRole('checkbox', { name: 'Дозволити копіювати зашифровані сніпети' });
     expect(box).not.toBeChecked();
     expect(box).toHaveAccessibleDescription(
-      'Якщо позначено, Enter копіює розшифрований текст у буфер обміну, де його можуть прочитати інші програми, доки буфер не очищено. Shift+Enter друкує зашифровані сніпети без буфера обміну.',
+      'Якщо позначено, Enter копіює розшифрований текст у буфер обміну, де його можуть прочитати інші програми, доки буфер не очищено. Інакше Shift+Enter друкує зашифровані сніпети без буфера обміну, хоч який спосіб автодруку вибрано.',
     );
     const list = within(group).getByRole('combobox', {
       name: 'Очищати буфер обміну після копіювання зашифрованого сніпета',
@@ -608,10 +619,90 @@ describe('SettingsModal', () => {
     const group = screen.getByRole('group', { name: 'Zwischenablage' });
     const box = within(group).getByRole('checkbox', { name: 'Kopieren verschlüsselter Snippets erlauben' });
     expect(box).toHaveAccessibleDescription(
-      'Ist dies eingeschaltet, kopiert Enter den entschlüsselten Text in die Zwischenablage, wo andere Programme ihn lesen können, bis sie geleert wird. Umschalt+Enter tippt verschlüsselte Snippets ohne Zwischenablage.',
+      'Ist dies eingeschaltet, kopiert Enter den entschlüsselten Text in die Zwischenablage, wo andere Programme ihn lesen können, bis sie geleert wird. Solange es aus ist, tippt Umschalt+Enter verschlüsselte Snippets ohne Zwischenablage, egal welche Methode für automatisches Tippen gewählt ist.',
     );
     expect(clearList(CLEAR_LABEL_DE)).toHaveAccessibleDescription(
       'Gilt für verschlüsselte Snippets, die mit Enter kopiert wurden, also nur, wenn ihr Kopieren erlaubt ist. Was Sie zwischendurch kopieren, bleibt erhalten.',
+    );
+  });
+
+  // ── Auto-type method: typing by default, pasting on choice (TASK-59) ──────
+
+  it('puts "Auto-type method" first in the Auto-type group, before the delay', async () => {
+    await openSettings();
+    const group = screen.getByRole('group', { name: 'Auto-type' });
+    const controls = Array.from(group.querySelectorAll<HTMLElement>('select, input')).map((el) => el.id);
+    expect(controls).toEqual(['settings-autotype-method', 'settings-autotype-delay']);
+  });
+
+  it('offers typing, then pasting, and shows typing as saved', async () => {
+    await openSettings();
+    expect(Array.from(methodList().options).map((o) => [o.value, o.text])).toEqual([
+      ['type', 'Type character by character'],
+      ['paste', 'Paste through the clipboard'],
+    ]);
+    expect(methodList()).toHaveValue('type');
+  });
+
+  it('shows typing when the settings do not have a method, or one the app never writes', async () => {
+    for (const autotype_method of [undefined, '', 'clipboard', 'Paste']) {
+      const { unmount } = await openSettings({ autotype_method });
+      expect(methodList()).toHaveValue('type');
+      unmount();
+    }
+  });
+
+  it('Save sends pasting, and keeps the other settings', async () => {
+    const { saved, onClose } = await openSettings();
+    fireEvent.change(methodList(), { target: { value: 'paste' } });
+    expect(methodList()).toHaveValue('paste');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saved).toEqual([{ ...defaultSettings, autotype_method: 'paste' }]);
+  });
+
+  it('Save turns pasting back into typing', async () => {
+    const { saved, onClose } = await openSettings({ autotype_method: 'paste' });
+    expect(methodList()).toHaveValue('paste');
+    fireEvent.change(methodList(), { target: { value: 'type' } });
+    fireEvent.keyDown(document, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saved).toEqual([{ ...defaultSettings, autotype_method: 'type' }]);
+  });
+
+  it('Cancel drops a change of the method', async () => {
+    const { saved, onClose } = await openSettings();
+    fireEvent.change(methodList(), { target: { value: 'paste' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(saved).toHaveLength(0);
+  });
+
+  it('says the method in Ukrainian and German', async () => {
+    const { unmount } = await openSettings({ language: 'uk' });
+    const uk = within(screen.getByRole('group', { name: 'Автодрук' }));
+    const ukList = uk.getByRole('combobox', { name: 'Спосіб автодруку' }) as HTMLSelectElement;
+    expect(Array.from(ukList.options).map((o) => o.text)).toEqual([
+      'Друкувати по символу',
+      'Вставляти через буфер обміну',
+    ]);
+    expect(ukList).toHaveAccessibleDescription(
+      'Вставка миттєва й зберігає текст точно таким, як він є; потім буфер обміну отримує назад те, що в ньому було. Зашифровані сніпети вставляються, лише поки їх копіювання дозволено (група «Буфер обміну»), інакше друкуються.',
+    );
+    expect(uk.getByRole('spinbutton', { name: 'Затримка між символами, мс' })).toHaveAccessibleDescription(
+      'Для друку по символу. 0 — найшвидше; якщо символи губляться, спробуйте 10–50.',
+    );
+    unmount();
+
+    await openSettings({ language: 'de' });
+    const de = within(screen.getByRole('group', { name: 'Automatisch tippen' }));
+    const deList = de.getByRole('combobox', { name: 'Methode für automatisches Tippen' }) as HTMLSelectElement;
+    expect(Array.from(deList.options).map((o) => o.text)).toEqual([
+      'Zeichen für Zeichen tippen',
+      'Über die Zwischenablage einfügen',
+    ]);
+    expect(deList).toHaveAccessibleDescription(
+      'Einfügen geht sofort und lässt den Text genau so, wie er ist; danach bekommt die Zwischenablage ihren vorherigen Inhalt zurück. Verschlüsselte Snippets werden nur eingefügt, solange ihr Kopieren erlaubt ist (Gruppe „Zwischenablage“), sonst getippt.',
     );
   });
 

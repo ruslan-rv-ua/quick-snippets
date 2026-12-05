@@ -64,6 +64,32 @@ export function isEncryptedCopyOff(message: string): boolean {
   return message === ENCRYPTED_COPY_OFF;
 }
 
+/**
+ * The failures of a paste of auto-type after the window has hidden (TASK-59): `TARGET_ELEVATED`,
+ * `NOT_READ`, `NOT_RESTORED` and `NO_ANSWER` in src-tauri/src/paste.rs; change them together.
+ */
+export const PASTE_TARGET_ELEVATED =
+  'The program runs as administrator and takes no keys from QuickSnippets';
+export const PASTE_NOT_READ = 'The program did not take the pasted text';
+export const PASTE_NOT_RESTORED = 'The clipboard could not be put back after the paste';
+export const PASTE_NO_ANSWER = 'The paste did not finish';
+
+/** The reason for a failure of a paste in the language of the app; `null` for any other error. */
+function pasteFailureReason(message: string, tf: TranslationMap): string | null {
+  switch (message) {
+    case PASTE_TARGET_ELEVATED:
+      return tf.pasteTargetElevated;
+    case PASTE_NOT_READ:
+      return tf.pasteNotRead;
+    case PASTE_NOT_RESTORED:
+      return tf.pasteNotRestored;
+    case PASTE_NO_ANSWER:
+      return tf.pasteNoAnswer;
+    default:
+      return null;
+  }
+}
+
 /** Either kind of damage. */
 export function isDamage(message: string): boolean {
   return isDatabaseDamaged(message) || isSnippetDamaged(message);
@@ -71,10 +97,10 @@ export function isDamage(message: string): boolean {
 
 /**
  * The message for a failure of the backend, built with `frame` (for example
- * `tf.snippetSaveFailed`). Damage, and a copy refused because copying encrypted snippets is
- * turned off, get their reason in the language of the app; a damaged database also gets the
- * advice to restart, whose check at start-up offers to save what can be read. Any other error
- * keeps the backend's own text as the reason.
+ * `tf.snippetSaveFailed`). Damage, a copy refused because copying encrypted snippets is turned
+ * off, and the failures of a paste get their reason in the language of the app; a damaged
+ * database also gets the advice to restart, whose check at start-up offers to save what can be
+ * read. Any other error keeps the backend's own text as the reason.
  */
 export function failureMessage(
   frame: (reason: string) => string,
@@ -84,7 +110,7 @@ export function failureMessage(
   if (isDatabaseDamaged(failure)) return `${frame(tf.databaseDamaged)} ${tf.restartToRepair}`;
   if (isSnippetDamaged(failure)) return frame(tf.snippetDamaged);
   if (isEncryptedCopyOff(failure)) return frame(tf.encryptedCopyOffReason);
-  return frame(asSentence(failure));
+  return frame(pasteFailureReason(failure, tf) ?? asSentence(failure));
 }
 
 /** A toast: its text and how long it stays (`undefined`: as long as any toast). */
