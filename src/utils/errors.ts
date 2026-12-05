@@ -21,7 +21,8 @@ export function asSentence(text: string): string {
 export const WRONG_PASSWORD = 'Wrong password';
 
 /**
- * Whether an error of activate_snippet or autotype_snippet means a wrong password. Any other
+ * Whether an error of activate_snippet, autotype_snippet or autotype_snippet_then_enter means a
+ * wrong password. Any other
  * error (a locked database, damaged content, the clipboard) is not one, whatever its text.
  */
 export function isWrongPassword(message: string): boolean {
@@ -53,6 +54,68 @@ export function isSnippetDamaged(message: string): boolean {
 /** How long a notice about damage stays: it holds a sentence of advice to be read. */
 export const DAMAGE_TOAST_MS = 8000;
 
+/**
+ * `ENCRYPTED_COPY_OFF` in src-tauri/src/commands.rs: change the two together. The backend's answer
+ * to a copy of an encrypted snippet while "Allow copying encrypted snippets" is off (TASK-60).
+ */
+export const ENCRYPTED_COPY_OFF = 'Copying encrypted snippets is turned off';
+
+/** Whether a backend error means that copying encrypted snippets is turned off (exact match). */
+export function isEncryptedCopyOff(message: string): boolean {
+  return message === ENCRYPTED_COPY_OFF;
+}
+
+/**
+ * The failures of a paste of auto-type after the window has hidden (TASK-59): `TARGET_ELEVATED`,
+ * `NOT_READ`, `NOT_RESTORED` and `NO_ANSWER` in src-tauri/src/paste.rs; change them together.
+ */
+export const PASTE_TARGET_ELEVATED =
+  'The program runs as administrator and takes no keys from QuickSnippets';
+export const PASTE_NOT_READ = 'The program did not take the pasted text';
+export const PASTE_NOT_RESTORED = 'The clipboard could not be put back after the paste';
+export const PASTE_NO_ANSWER = 'The paste did not finish';
+
+/**
+ * The failures of the Enter of Ctrl+Shift+Enter after the window has hidden (TASK-62):
+ * `KEYS_HELD` and `TARGET_CHANGED` in src-tauri/src/autotype.rs; change them together.
+ */
+export const KEYS_HELD = 'Shift, Ctrl, Alt or the Windows key stayed down';
+export const TARGET_CHANGED = 'The keyboard moved to another window or field before Enter';
+
+/**
+ * `MULTI_LINE` in src-tauri/src/commands.rs: change the two together. Ctrl+Shift+Enter refuses a
+ * snippet of more than one line, before the window hides (TASK-62).
+ */
+export const MULTI_LINE = 'The snippet has more than one line';
+
+/** Whether a backend error means that Ctrl+Shift+Enter refused a snippet of several lines. */
+export function isMultiLine(message: string): boolean {
+  return message === MULTI_LINE;
+}
+
+/**
+ * The reason for a failure of auto-type after the window has hidden (a paste, or the Enter of
+ * Ctrl+Shift+Enter) in the language of the app; `null` for any other error.
+ */
+function autotypeFailureReason(message: string, tf: TranslationMap): string | null {
+  switch (message) {
+    case PASTE_TARGET_ELEVATED:
+      return tf.pasteTargetElevated;
+    case PASTE_NOT_READ:
+      return tf.pasteNotRead;
+    case PASTE_NOT_RESTORED:
+      return tf.pasteNotRestored;
+    case PASTE_NO_ANSWER:
+      return tf.pasteNoAnswer;
+    case KEYS_HELD:
+      return tf.keysHeld;
+    case TARGET_CHANGED:
+      return tf.targetChanged;
+    default:
+      return null;
+  }
+}
+
 /** Either kind of damage. */
 export function isDamage(message: string): boolean {
   return isDatabaseDamaged(message) || isSnippetDamaged(message);
@@ -60,9 +123,12 @@ export function isDamage(message: string): boolean {
 
 /**
  * The message for a failure of the backend, built with `frame` (for example
- * `tf.snippetSaveFailed`). Damage gets its reason in the language of the app and, for a damaged
- * database, the advice to restart, whose check at start-up offers to save what can be read; any
- * other error keeps the backend's own text as the reason.
+ * `tf.snippetSaveFailed`). Damage, a copy refused because copying encrypted snippets is turned
+ * off, and the failures of auto-type after the window has hidden get their reason in the
+ * language of the app; a damaged database also gets the advice to restart, whose check at
+ * start-up offers to save what can be read. A snippet of several lines refused by
+ * Ctrl+Shift+Enter gets its notice alone, as nothing failed. Any other error keeps the backend's
+ * own text as the reason.
  */
 export function failureMessage(
   frame: (reason: string) => string,
@@ -71,7 +137,9 @@ export function failureMessage(
 ): string {
   if (isDatabaseDamaged(failure)) return `${frame(tf.databaseDamaged)} ${tf.restartToRepair}`;
   if (isSnippetDamaged(failure)) return frame(tf.snippetDamaged);
-  return frame(asSentence(failure));
+  if (isEncryptedCopyOff(failure)) return frame(tf.encryptedCopyOffReason);
+  if (isMultiLine(failure)) return tf.autotypeEnterMultiLine;
+  return frame(autotypeFailureReason(failure, tf) ?? asSentence(failure));
 }
 
 /** A toast: its text and how long it stays (`undefined`: as long as any toast). */

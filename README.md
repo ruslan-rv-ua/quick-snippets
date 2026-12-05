@@ -31,6 +31,7 @@ Sensitive snippets can be encrypted locally with AES-256-GCM so that only you �
 - **Instant access** — global hotkey shows the window from any application
 - **Fast search** — fuzzy search filters your snippets as you type, even when you type in the wrong keyboard layout
 - **Encrypted snippets** — protect sensitive content with a password (AES-256-GCM encryption, keys never leave your device)
+- **Encrypted snippets stay out of the clipboard** — `Enter` copies an encrypted snippet only if you allow it in Settings (off by default; `Shift+Enter` types it instead). A copy you allow is kept out of Windows clipboard history (`Win+V`) and the cloud clipboard, and is cleared from the clipboard after 1 minute; change the time or turn the clearing off in Settings
 - **Fully keyboard-driven** — every action has a shortcut; mouse is optional
 - **Screen reader support** — built for NVDA, JAWS, and Windows Narrator from day one
 - **Portable** — no installer, no `AppData`, and nothing in the registry unless you turn on "Start with Windows"; the whole app lives in one folder
@@ -39,7 +40,8 @@ Sensitive snippets can be encrypted locally with AES-256-GCM so that only you �
 - **Three languages** — English, Ukrainian, and German; language auto-detected from your system
 - **Single-instance** — launching the app again simply brings the existing window to focus
 - **Auto-hide on blur** — the window disappears when you switch away, just like a launcher
-- **Auto-type** — press `Shift+Enter` to type a snippet directly into the active window; no clipboard required
+- **Auto-type** — press `Shift+Enter` to put a snippet straight into the active window: typed character by character without the clipboard, or, if you choose so in Settings, pasted in an instant, after which the clipboard gets back what it held
+- **Auto-type and press Enter** — press `Ctrl+Shift+Enter` to auto-type a single-line snippet and then press Enter in the active window, for example to send it as a message in a chat program
 - **Snippet sorting** — sort by creation date, modification date, alphabetical order, or last used time; toggle with `Ctrl+Shift+1`–`Ctrl+Shift+4`; preference is saved across restarts
 
 ---
@@ -94,7 +96,11 @@ Give it a short, memorable title — that's what you search by. Paste or type th
 
 Typed the title in the wrong keyboard layout? The search also reads your query as typed on the same keys in each other keyboard layout installed in Windows. For example, `іуфкср`, typed with the Ukrainian layout on the keys of `search`, still finds "search". These results come after the snippets that your query finds as typed. The search box keeps the letters you typed, and screen readers read them as typed; the keyboard layout itself does not change.
 
-Alternatively, press **Shift+Enter** (instead of **Enter**) to auto-type the snippet directly into the previously active window — without using the clipboard. The window hides, focus returns to the target app, and the text is typed character by character.
+Encrypted snippets are copied only if you allow it. While **Allow copying encrypted snippets** is off in Settings, which is the default, **Enter** on an encrypted snippet asks for no password and copies nothing: a short notice says so, and says that **Shift+Enter** types the snippet and where to turn copying on. Screen readers read it once. With copying allowed, **Enter** first asks for the password. The decrypted text then goes to the clipboard with marks that keep it out of Windows clipboard history (`Win+V`) and the cloud clipboard, and QuickSnippets clears it 1 minute later, or as it quits if you quit it sooner. Only that copy is cleared: if you or another program copy something else in the meantime, it stays. You can change the time or turn the clearing off in Settings, in the Clipboard group. Plain snippets are copied as before: they go to clipboard history and are never cleared.
+
+Alternatively, press **Shift+Enter** (instead of **Enter**) to auto-type the snippet directly into the previously active window — without using the clipboard. The window hides, focus returns to the target app, and the text is typed character by character. If you set **Auto-type method** to **Paste through the clipboard** in Settings, the text is pasted instead, in an instant and exactly as it is, and the clipboard then gets back what it held (see [Auto-type](#auto-type) under Settings).
+
+Press **Ctrl+Shift+Enter** to auto-type the snippet the same way and then press **Enter** in the target app: in a chat program, for example, this sends the snippet as a message. It works only for snippets of one line; line breaks at the very end are left out. For a snippet of more lines nothing happens, and a short notice says that **Shift+Enter** types it; screen readers read it once. **Enter** is pressed only after the text went in, once **Shift**, **Ctrl**, **Alt** and the **Windows** key are up, and only while the keyboard is still in the window and field the text went to. Otherwise QuickSnippets leaves **Enter** out and plays the Windows error sound: the text stays in the target app, not sent. An encrypted snippet asks for its password first, as with **Shift+Enter**. **Ctrl+Enter** and **Alt+Enter** do nothing in the main window.
 
 The QuickSnippets window hides automatically when you switch away.
 
@@ -114,6 +120,9 @@ Your privacy is paramount. QuickSnippets is designed to keep your snippets on yo
 - **PBKDF2 key derivation** — passwords are stretched with PBKDF2-HMAC-SHA256 at 600,000 iterations (the current OWASP minimum for this algorithm) to resist brute-force attacks
 - **Snippets from older versions keep working** — snippets encrypted by version 0.2.1 or earlier (100,000 iterations) still open, and each one is re-encrypted with the stronger setting the first time you copy or auto-type it with its password
 - **Unique salt and nonce** — every encryption uses random values, so the same snippet encrypted twice produces different ciphertexts
+- **Encrypted snippets stay out of the clipboard unless you allow it** — Enter copies an encrypted snippet only while "Allow copying encrypted snippets" is on in Settings (off by default); auto-type (Shift+Enter) types it without the clipboard, and pastes it through the clipboard only while that setting is on and the auto-type method is "Paste through the clipboard"
+- **Auto-type by pasting** — with that auto-type method, the snippet stays in the clipboard only until the target app has taken it (at most 2 seconds; with Ctrl+Shift+Enter, until the Enter after it), with the same marks that keep it out of clipboard history and the cloud clipboard; the clipboard then gets back what it held, with those marks too
+- **Clipboard history and clearing** — when you copy an encrypted snippet with Enter, which you must allow first, its decrypted text is marked so that Windows keeps it out of clipboard history and the cloud clipboard; clipboard managers that respect the same Windows marks skip it too. QuickSnippets clears it from the clipboard after 1 minute by default, or as it quits if you quit it sooner, but only while the clipboard still holds that copy
 - **Local storage only** — your database (`snippets.db`) and settings (`settings.json`) live in the `quick-snippets-data` folder next to the executable; no cloud, no telemetry, no sync
 - **No AppData, registry only for autostart** — QuickSnippets keeps nothing in AppData directories. It changes the Windows registry only when you turn "Start with Windows" on or off. Turning it on writes the usual autostart entry for your user account and the on/off mark that Task Manager shows for it; turning it off removes both
 - **Portable** — copy your entire QuickSnippets folder to back up or migrate everything
@@ -139,6 +148,7 @@ Your privacy is paramount. QuickSnippets is designed to keep your snippets on yo
 - **Timing attacks**: Password verification is not constant-time; use strong passwords
 - **Brute-force at UI**: There is no rate limiting on password attempts; only physical security protects against local attacks
 - **Device security**: If someone gains access to your device while QuickSnippets is running, they can potentially decrypt snippets by watching memory or clipboard
+- **Clipboard**: If you allow copying encrypted snippets, the decrypted text of one copied with Enter is in the clipboard until it is cleared, where any program you run can read it, and clipboard managers that ignore the Windows marks may save it. Auto-type (`Shift+Enter`) types without the clipboard; with the auto-type method set to "Paste through the clipboard", the snippet is in the clipboard for a moment while the target app takes it, and a program that reads the clipboard right then can read it too
 
 For complete details on the security model, threat assessment, and responsible disclosure process, see [SECURITY.md](SECURITY.md).
 
@@ -161,8 +171,9 @@ For complete details on the security model, threat assessment, and responsible d
 |---|---|
 | Arrow Up / Down | Move selection in the snippet list |
 | Home / End | Jump to first / last snippet |
-| Enter | Copy selected snippet to clipboard |
-| Shift+Enter | Auto-type selected snippet into the active application |
+| Enter | Copy selected snippet to clipboard (an encrypted one only if copying it is allowed in Settings) |
+| Shift+Enter | Auto-type selected snippet into the active application: typed, or pasted if chosen in Settings |
+| Ctrl+Shift+Enter | Auto-type selected snippet, then press Enter in the active application (in chat programs this sends the message); single-line snippets only |
 | Ctrl+N or Insert | Create new snippet |
 | Ctrl+E | Edit selected snippet |
 | Ctrl+D or Delete | Delete selected snippet (Delete only when no text follows the cursor in the search box) |
@@ -193,7 +204,7 @@ For complete details on the security model, threat assessment, and responsible d
 
 ## Settings
 
-Open Settings with **Ctrl+,** or via the tray menu. The settings are in three groups, listed below in the order of the dialog. Theme and language change as soon as you pick them, so you can try them out. **Save** (or **Ctrl+Enter**) keeps all changes; **Cancel**, **Esc** or a click outside the dialog brings back the theme and language you had and drops the other changes. The app version is shown at the bottom of the dialog, and screen readers read it after the dialog title.
+Open Settings with **Ctrl+,** or via the tray menu. The settings are in four groups, listed below in the order of the dialog. Theme and language change as soon as you pick them, so you can try them out. **Save** (or **Ctrl+Enter**) keeps all changes; **Cancel**, **Esc** or a click outside the dialog brings back the theme and language you had and drops the other changes. The app version is shown at the bottom of the dialog, and screen readers read it after the dialog title.
 
 ### Appearance and language
 
@@ -206,9 +217,15 @@ Open Settings with **Ctrl+,** or via the tray menu. The settings are in three gr
 - **Start minimized to the tray**: at startup only the tray icon appears. Takes effect at the next start; open the window with **Ctrl+Alt+Space**.
 - **Ask before closing the app**: Alt+F4 and the window's close button ask for confirmation first. **Esc** only hides the window, and **Quit** in the tray menu closes the app without asking.
 
+### Clipboard
+
+- **Allow copying encrypted snippets**: off by default. While it is off, **Enter** or a click on an encrypted snippet asks for no password and copies nothing; a short notice says so and that **Shift+Enter** types the snippet. Turn it on if you need an encrypted snippet where typing does not work, for example in a window run as administrator: you then paste it there with **Ctrl+V**. Plain snippets are copied whatever this setting says.
+- **Clear the clipboard after copying an encrypted snippet**: Never, After 30 seconds, After 1 minute (default) or After 5 minutes. Applies to encrypted snippets copied with **Enter**, so only while copying them is allowed; you can choose it beforehand. When the time is up, QuickSnippets empties the clipboard, but only if it still holds that copy; anything you or another program copied in the meantime is left alone. If you quit QuickSnippets before the time is up, it clears the copy as it quits. Plain snippets are never cleared.
+
 ### Auto-type
 
-- **Delay between characters, ms**: from 0 to 1000 (default: 1). `0` is the fastest. If characters go missing or appear out of order in the target app, try 10–50. **Note:** Auto-type does not work into applications running with elevated privileges (Run as administrator).
+- **Auto-type method**: **Type character by character** (default) or **Paste through the clipboard**. Typing sends the snippet as key presses and never touches the clipboard. Pasting puts the snippet in the clipboard for a moment, presses **Ctrl+V** in the target app and then gives the clipboard back what it held: text, formatted text, a picture, copied files, or nothing. It is instant, also for long snippets, and keeps the text exactly as it is; line breaks arrive as Windows line breaks. Neither the snippet nor what comes back is added to clipboard history (`Win+V`) or the cloud clipboard, and if you copy something else while the paste runs, your copy stays. The snippet is typed instead, and the clipboard left as it is, when the clipboard holds a copy that a password manager marked as private, more than 64 MB or a kind of content that cannot be put back, or when another program keeps it busy; also in PuTTY, KiTTY and mintty (Git Bash), where **Ctrl+V** does not paste, and when **Shift**, **Ctrl**, **Alt** or the **Windows** key is still held 2 seconds after **Shift+Enter**. With **Ctrl+Shift+Enter**, **Enter** follows once the target app has taken the text, while the clipboard still holds it; a key still held 2 seconds after **Ctrl+Shift+Enter** means nothing is pasted or typed, and you hear the Windows error sound. Encrypted snippets are pasted only while **Allow copying encrypted snippets** is on, otherwise typed. If the target app does not take the text within 2 seconds, or the clipboard cannot be given back, you hear the Windows error sound. What QuickSnippets gives back carries the same private marks, so after QuickSnippets restarts, the next paste over it types until you copy something else.
+- **Delay between characters, ms**: for typing character by character, from 0 to 1000 (default: 1). `0` is the fastest. If characters go missing or appear out of order in the target app, try 10–50. **Note:** Auto-type, typed or pasted, does not work into applications running with elevated privileges (Run as administrator); QuickSnippets then plays the Windows error sound.
 
 ---
 

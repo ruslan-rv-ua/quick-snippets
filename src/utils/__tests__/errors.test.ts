@@ -3,16 +3,26 @@ import {
   asSentence,
   DAMAGE_TOAST_MS,
   DATABASE_DAMAGED,
+  ENCRYPTED_COPY_OFF,
   failureMessage,
   failureToast,
   ipcErrorToString,
   isDamage,
   isDatabaseDamaged,
+  isEncryptedCopyOff,
   isSnippetDamaged,
+  isMultiLine,
   isWrongPassword,
+  KEYS_HELD,
+  MULTI_LINE,
   parseContentTooLong,
   parseTitleLength,
+  PASTE_NO_ANSWER,
+  PASTE_NOT_READ,
+  PASTE_NOT_RESTORED,
+  PASTE_TARGET_ELEVATED,
   SNIPPET_DAMAGED,
+  TARGET_CHANGED,
   WRONG_PASSWORD,
 } from '../errors';
 import { translations } from '../../i18n/translations';
@@ -158,6 +168,156 @@ describe('damage', () => {
   });
 });
 
+// TASK-60: the fixed text of src-tauri/src/commands.rs (ENCRYPTED_COPY_OFF).
+describe('copying encrypted snippets turned off', () => {
+  it('knows the exact text of the backend', () => {
+    expect(ENCRYPTED_COPY_OFF).toBe('Copying encrypted snippets is turned off');
+    expect(isEncryptedCopyOff(ENCRYPTED_COPY_OFF)).toBe(true);
+  });
+
+  it.each([
+    ['other letters', 'copying encrypted snippets is turned off'],
+    ['more text', 'Copying encrypted snippets is turned off.'],
+    ['a wrong password', WRONG_PASSWORD],
+    ['damage', DATABASE_DAMAGED],
+  ])('%s is not that answer', (_, text) => {
+    expect(isEncryptedCopyOff(text)).toBe(false);
+  });
+
+  it('gives the reason in words of the app, in every language, for as long as any toast', () => {
+    const reasons = {
+      en: 'Could not copy the snippet. Reason: copying encrypted snippets is turned off in the settings.',
+      uk: 'Не вдалося скопіювати сніпет. Причина: копіювання зашифрованих сніпетів вимкнено в налаштуваннях.',
+      de: 'Das Snippet ließ sich nicht kopieren. Grund: Das Kopieren verschlüsselter Snippets ist in den Einstellungen ausgeschaltet.',
+    };
+    for (const lang of ['en', 'uk', 'de'] as const) {
+      const tf = translations[lang];
+      expect(failureMessage(tf.snippetCopyFailed, ENCRYPTED_COPY_OFF, tf)).toBe(reasons[lang]);
+      expect(failureToast(tf.snippetCopyFailed, ENCRYPTED_COPY_OFF, tf)).toEqual({
+        message: reasons[lang],
+        duration: undefined,
+      });
+    }
+  });
+
+  it('has the notice of the main window in every language, with Shift+Enter and the way to the setting', () => {
+    const words = {
+      en: ['Shift+Enter', 'Ctrl+Comma', 'Clipboard'],
+      uk: ['Shift+Enter', 'Ctrl+кома', 'Буфер обміну'],
+      de: ['Umschalt+Enter', 'Strg+Komma', 'Zwischenablage'],
+    };
+    for (const lang of ['en', 'uk', 'de'] as const) {
+      const notice = translations[lang].encryptedCopyOff;
+      for (const word of words[lang]) expect(notice).toContain(word);
+      // Said in words: screen readers skip a bare comma.
+      expect(notice).not.toContain('+,');
+    }
+  });
+});
+
+// TASK-59: the failures of a paste, the fixed texts of src-tauri/src/paste.rs.
+describe('failures of a paste', () => {
+  it('knows the exact texts of the backend', () => {
+    expect(PASTE_TARGET_ELEVATED).toBe(
+      'The program runs as administrator and takes no keys from QuickSnippets',
+    );
+    expect(PASTE_NOT_READ).toBe('The program did not take the pasted text');
+    expect(PASTE_NOT_RESTORED).toBe('The clipboard could not be put back after the paste');
+    expect(PASTE_NO_ANSWER).toBe('The paste did not finish');
+  });
+
+  it('gives the reason in words of the app, in every language, for as long as any toast', () => {
+    const reasons = {
+      en: [
+        'Could not type the snippet. Reason: the program runs as administrator, so Windows does not let QuickSnippets press keys in it.',
+        'Could not type the snippet. Reason: the program did not take the pasted text within 2 seconds.',
+        'Could not type the snippet. Reason: what the clipboard held before could not be put back after the paste.',
+        'Could not type the snippet. Reason: the paste did not finish in time.',
+      ],
+      uk: [
+        'Не вдалося надрукувати сніпет. Причина: програма працює від імені адміністратора, тож Windows не дає QuickSnippets натискати в ній клавіші.',
+        'Не вдалося надрукувати сніпет. Причина: програма не взяла вставлений текст за 2 секунди.',
+        'Не вдалося надрукувати сніпет. Причина: після вставки не вдалося повернути в буфер обміну те, що в ньому було.',
+        'Не вдалося надрукувати сніпет. Причина: вставка не завершилася вчасно.',
+      ],
+      de: [
+        'Das Snippet ließ sich nicht automatisch tippen. Grund: Das Programm läuft als Administrator, daher lässt Windows QuickSnippets darin keine Tasten drücken.',
+        'Das Snippet ließ sich nicht automatisch tippen. Grund: Das Programm hat den eingefügten Text nicht innerhalb von 2 Sekunden übernommen.',
+        'Das Snippet ließ sich nicht automatisch tippen. Grund: Der vorherige Inhalt der Zwischenablage ließ sich nach dem Einfügen nicht wiederherstellen.',
+        'Das Snippet ließ sich nicht automatisch tippen. Grund: Das Einfügen wurde nicht rechtzeitig fertig.',
+      ],
+    };
+    const failures = [PASTE_TARGET_ELEVATED, PASTE_NOT_READ, PASTE_NOT_RESTORED, PASTE_NO_ANSWER];
+    for (const lang of ['en', 'uk', 'de'] as const) {
+      const tf = translations[lang];
+      expect(failures.map((f) => failureMessage(tf.snippetAutotypeFailed, f, tf))).toEqual(reasons[lang]);
+      for (const failure of failures) {
+        expect(failureToast(tf.snippetAutotypeFailed, failure, tf).duration).toBeUndefined();
+      }
+    }
+  });
+
+  it('keeps any other text of the backend as it is, a paste error of Ctrl+V too', () => {
+    const tf = translations.en;
+    expect(
+      failureMessage(tf.snippetAutotypeFailed, 'Ctrl+V could not be pressed (0 of 4 key events sent): Access is denied. (os error 5)', tf),
+    ).toBe('Could not type the snippet. Reason: Ctrl+V could not be pressed (0 of 4 key events sent): Access is denied. (os error 5).');
+    expect(failureMessage(tf.snippetAutotypeFailed, `${PASTE_NOT_READ}.`, tf)).toBe(
+      'Could not type the snippet. Reason: The program did not take the pasted text.',
+    );
+  });
+});
+
+// TASK-62: Ctrl+Shift+Enter, the fixed texts of src-tauri/src/autotype.rs and commands.rs.
+describe('auto-type, then Enter', () => {
+  it('knows the exact texts of the backend', () => {
+    expect(KEYS_HELD).toBe('Shift, Ctrl, Alt or the Windows key stayed down');
+    expect(TARGET_CHANGED).toBe('The keyboard moved to another window or field before Enter');
+    expect(MULTI_LINE).toBe('The snippet has more than one line');
+    expect(isMultiLine(MULTI_LINE)).toBe(true);
+    expect(isMultiLine(`${MULTI_LINE}.`)).toBe(false);
+    expect(isMultiLine('database is locked')).toBe(false);
+  });
+
+  it('gives the reasons for a left-out Enter in words of the app, in every language, as long as any toast', () => {
+    const reasons = {
+      en: [
+        'Could not type the snippet and press Enter. Reason: Shift, Ctrl, Alt or the Windows key was still held after 2 seconds.',
+        'Could not type the snippet and press Enter. Reason: the keyboard moved to another window or field before Enter, so Enter was not pressed.',
+      ],
+      uk: [
+        'Не вдалося надрукувати сніпет і натиснути Enter. Причина: Shift, Ctrl, Alt або клавішу Windows не відпустили за 2 секунди.',
+        'Не вдалося надрукувати сніпет і натиснути Enter. Причина: клавіатура перейшла до іншого вікна чи поля ще до Enter, тож Enter не натиснуто.',
+      ],
+      de: [
+        'Das Snippet konnte nicht automatisch getippt und mit Enter abgeschlossen werden. Grund: Umschalt, Strg, Alt oder die Windows-Taste war nach 2 Sekunden noch gedrückt.',
+        'Das Snippet konnte nicht automatisch getippt und mit Enter abgeschlossen werden. Grund: Die Tastatur ist vor dem Enter in ein anderes Fenster oder Feld gewechselt, daher wurde Enter nicht gedrückt.',
+      ],
+    };
+    for (const lang of ['en', 'uk', 'de'] as const) {
+      const tf = translations[lang];
+      const frame = tf.snippetAutotypeEnterFailed;
+      expect([KEYS_HELD, TARGET_CHANGED].map((f) => failureMessage(frame, f, tf))).toEqual(reasons[lang]);
+      expect(failureToast(frame, KEYS_HELD, tf).duration).toBeUndefined();
+      // A paste of Ctrl+Shift+Enter fails as any paste.
+      expect(failureMessage(frame, PASTE_NOT_READ, tf)).toBe(frame(tf.pasteNotRead));
+    }
+  });
+
+  it('a snippet of several lines gets the notice alone, with Shift+Enter, in every language', () => {
+    const words = {
+      en: ['Ctrl+Shift+Enter', 'Shift+Enter'],
+      uk: ['Ctrl+Shift+Enter', 'Shift+Enter'],
+      de: ['Strg+Umschalt+Enter', 'Umschalt+Enter'],
+    };
+    for (const lang of ['en', 'uk', 'de'] as const) {
+      const tf = translations[lang];
+      expect(failureMessage(tf.snippetAutotypeEnterFailed, MULTI_LINE, tf)).toBe(tf.autotypeEnterMultiLine);
+      for (const word of words[lang]) expect(tf.autotypeEnterMultiLine).toContain(word);
+    }
+  });
+});
+
 // TASK-42: the toast of a failed action in the main window.
 describe('failureToast', () => {
   const tf = translations.en;
@@ -187,18 +347,37 @@ describe('failureToast', () => {
 
   it('every frame of the main window, in every language, starts with what failed and takes the reason', () => {
     const starts = {
-      en: ['Could not copy', 'Could not type', 'Could not open the snippet', 'Could not open the settings'],
-      uk: ['Не вдалося скопіювати', 'Не вдалося надрукувати', 'Не вдалося відкрити сніпет', 'Не вдалося відкрити налаштування'],
+      en: [
+        'Could not copy',
+        'Could not type',
+        'Could not type the snippet and press Enter',
+        'Could not open the snippet',
+        'Could not open the settings',
+      ],
+      uk: [
+        'Не вдалося скопіювати',
+        'Не вдалося надрукувати',
+        'Не вдалося надрукувати сніпет і натиснути Enter',
+        'Не вдалося відкрити сніпет',
+        'Не вдалося відкрити налаштування',
+      ],
       de: [
         'Das Snippet ließ sich nicht kopieren',
         'Das Snippet ließ sich nicht automatisch tippen',
+        'Das Snippet konnte nicht automatisch getippt und mit Enter abgeschlossen werden',
         'Das Snippet ließ sich nicht öffnen',
         'Die Einstellungen ließen sich nicht öffnen',
       ],
     };
     for (const lang of ['en', 'uk', 'de'] as const) {
       const t = translations[lang];
-      const frames = [t.snippetCopyFailed, t.snippetAutotypeFailed, t.snippetOpenFailed, t.settingsOpenFailed];
+      const frames = [
+        t.snippetCopyFailed,
+        t.snippetAutotypeFailed,
+        t.snippetAutotypeEnterFailed,
+        t.snippetOpenFailed,
+        t.settingsOpenFailed,
+      ];
       frames.forEach((frame, i) => {
         const message = frame('REASON.');
         expect(message.startsWith(starts[lang][i])).toBe(true);

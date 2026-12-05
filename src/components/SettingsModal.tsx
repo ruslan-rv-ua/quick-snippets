@@ -15,7 +15,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import { getSettings, updateSettings } from '../hooks/useIpc';
 import { useModalKeyboard } from '../hooks/useModalKeyboard';
 import { asSentence, ipcErrorToString } from '../utils/errors';
-import type { AutostartError, LangCode } from '../types';
+import type { AutostartError, AutotypeMethod, LangCode } from '../types';
 
 export interface SettingsModalProps {
   isOpen: boolean;
@@ -36,10 +36,21 @@ interface DialogValues {
   autostart: boolean;
   start_in_tray: boolean;
   confirm_on_close: boolean;
+  allow_encrypted_copy: boolean;
+  clear_clipboard_after_secs: number;
+  autotype_method: AutotypeMethod;
   autotype_delay_ms: number;
 }
 
 const MAX_AUTOTYPE_DELAY_MS = 1000;
+
+/**
+ * The choices of "Clear the clipboard after copying an encrypted snippet", in seconds (0: never),
+ * and the default. The same as `CLEAR_AFTER_CHOICES_SECS` and `DEFAULT_CLEAR_AFTER_SECS` in
+ * src-tauri/src/secret_clipboard.rs: change them together.
+ */
+const CLEAR_AFTER_CHOICES_SECS: readonly number[] = [0, 30, 60, 300];
+const DEFAULT_CLEAR_AFTER_SECS = 60;
 const TITLE_ID = 'settings-modal-title';
 const VERSION_ID = 'settings-version';
 
@@ -49,6 +60,19 @@ function toLanguagePreference(raw: string): LanguagePreference {
 
 function toDelay(raw: string): number {
   return Math.max(0, Math.min(MAX_AUTOTYPE_DELAY_MS, Math.floor(Number(raw) || 0)));
+}
+
+/** Only "paste" pastes: anything else (a settings file without it, or changed by hand) types,
+ *  as in the backend (paste.rs `Method::from_setting`). */
+function toAutotypeMethod(raw: unknown): AutotypeMethod {
+  return raw === 'paste' ? 'paste' : 'type';
+}
+
+/** A value that is not one of the choices (a settings file changed by hand) counts as the
+ *  default, as in the backend. */
+function toClearAfter(raw: number | string): number {
+  const secs = Number(raw);
+  return CLEAR_AFTER_CHOICES_SECS.includes(secs) ? secs : DEFAULT_CLEAR_AFTER_SECS;
 }
 
 function hintId(controlId: string): string {
@@ -152,6 +176,10 @@ export function SettingsModal({
           autostart: s.autostart,
           start_in_tray: s.start_in_tray,
           confirm_on_close: s.confirm_on_close,
+          // Only an explicit yes allows it: off by default (TASK-60).
+          allow_encrypted_copy: s.allow_encrypted_copy === true,
+          clear_clipboard_after_secs: toClearAfter(s.clear_clipboard_after_secs),
+          autotype_method: toAutotypeMethod(s.autotype_method),
           autotype_delay_ms: s.autotype_delay_ms,
         });
       })
@@ -332,7 +360,66 @@ export function SettingsModal({
         </SettingsRow>
       </SettingsGroup>
 
+      <SettingsGroup title={t('settingsClipboardGroup')}>
+        <SettingsRow
+          controlId="settings-allow-encrypted-copy"
+          label={t('allowEncryptedCopyLabel')}
+          hint={t('allowEncryptedCopyHint')}
+        >
+          <input
+            id="settings-allow-encrypted-copy"
+            type="checkbox"
+            aria-describedby={hintId('settings-allow-encrypted-copy')}
+            checked={values.allow_encrypted_copy}
+            onChange={(e) => update({ allow_encrypted_copy: e.target.checked })}
+          />
+        </SettingsRow>
+
+        {/* Usable also while copying is off (the user's choice in TASK-60): a disabled control is
+            hard to reach with a screen reader. Its hint says when it applies. */}
+        <SettingsRow
+          controlId="settings-clear-clipboard"
+          label={t('clearClipboardLabel')}
+          hint={t('clearClipboardHint')}
+        >
+          <div className="select-wrap">
+            <select
+              id="settings-clear-clipboard"
+              aria-describedby={hintId('settings-clear-clipboard')}
+              value={values.clear_clipboard_after_secs}
+              onChange={(e) =>
+                update({ clear_clipboard_after_secs: toClearAfter(e.target.value) })
+              }
+            >
+              <option value={0}>{t('clearClipboardNever')}</option>
+              <option value={30}>{t('clearClipboardAfter30s')}</option>
+              <option value={60}>{t('clearClipboardAfter1m')}</option>
+              <option value={300}>{t('clearClipboardAfter5m')}</option>
+            </select>
+          </div>
+        </SettingsRow>
+      </SettingsGroup>
+
       <SettingsGroup title={t('settingsAutotypeGroup')}>
+        <SettingsRow
+          controlId="settings-autotype-method"
+          label={t('autotypeMethodLabel')}
+          hint={t('autotypeMethodHint')}
+        >
+          <div className="select-wrap">
+            <select
+              id="settings-autotype-method"
+              aria-describedby={hintId('settings-autotype-method')}
+              value={values.autotype_method}
+              onChange={(e) => update({ autotype_method: toAutotypeMethod(e.target.value) })}
+            >
+              <option value="type">{t('autotypeMethodType')}</option>
+              <option value="paste">{t('autotypeMethodPaste')}</option>
+            </select>
+          </div>
+        </SettingsRow>
+
+        {/* Usable in either method: snippets that cannot be pasted are typed (paste.rs). */}
         <SettingsRow
           controlId="settings-autotype-delay"
           label={t('autotypeDelayLabel')}

@@ -11,6 +11,8 @@ export interface SearchBoxProps {
   onActiveIndexChange: (index: number) => void;
   onActivate: (snippet: SearchResult) => void;
   onAutotype?: (snippet: SearchResult) => void;
+  /** Ctrl+Shift+Enter: auto-type, then Enter (TASK-62). */
+  onAutotypeEnter?: (snippet: SearchResult) => void;
   sortLabel?: string;
   /**
    * True while screen readers should be on the selected snippet: only then does the search box
@@ -34,6 +36,7 @@ export const SearchBox = forwardRef<SearchBoxHandle, SearchBoxProps>(function Se
     onActiveIndexChange,
     onActivate,
     onAutotype,
+    onAutotypeEnter,
     sortLabel,
     listFocused,
     onListFocusChange,
@@ -61,6 +64,7 @@ export const SearchBox = forwardRef<SearchBoxHandle, SearchBoxProps>(function Se
     onNavigate: onActiveIndexChange,
     onSelect: onActivate,
     onAutotype,
+    onAutotypeEnter,
     onEscape: () => {}, // not used in current logic, but kept for interface completeness
     onSetValue: onChange,
     onListFocus: onListFocusChange,

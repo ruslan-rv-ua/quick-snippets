@@ -22,8 +22,11 @@ describe('TypeScript types compile correctly', () => {
       language: '',
       window_state: { x: 100, y: 100, width: 680, height: 520 },
       autotype_delay_ms: 0,
+      autotype_method: 'type',
       sort_mode: 'modified',
       sort_direction: 'desc',
+      clear_clipboard_after_secs: 60,
+      allow_encrypted_copy: false,
     };
     expect(settings.theme).toBe('dark');
   });

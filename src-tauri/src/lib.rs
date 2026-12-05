@@ -5,10 +5,14 @@ pub mod crypto;
 pub mod db;
 pub mod error_dialogs;
 pub mod keyboard_layouts;
+pub mod paste;
 pub mod paths;
 pub mod search;
+pub mod secret_clipboard;
 pub mod settings;
 pub mod startup;
+#[cfg(all(test, target_os = "windows"))]
+mod test_window_station;
 pub mod window_blur;
 
 // ---------------------------------------------------------------------------
@@ -397,6 +401,12 @@ pub fn run() {
 
     let startup_gate = startup::StartupGate::new(show_window_at_launch(app_settings.start_in_tray));
 
+    let secret_copies = secret_clipboard::SecretCopies::new(
+        secret_clipboard::SystemClipboard,
+        secret_clipboard::Timing::APP,
+    );
+    let paster = paste::Paster::new(std::sync::Arc::clone(&secret_copies));
+
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -409,6 +419,8 @@ pub fn run() {
             pending_notification: Mutex::new(None),
             close_confirmation_pending: AtomicBool::new(false),
             keyboard_layouts: Default::default(),
+            secret_copies,
+            paster,
         })
         .manage(startup_gate)
         .invoke_handler(tauri::generate_handler![
@@ -424,6 +436,7 @@ pub fn run() {
             commands::tauri_commands::save_settings,
             commands::tauri_commands::get_pending_notification,
             commands::tauri_commands::autotype_snippet,
+            commands::tauri_commands::autotype_snippet_then_enter,
             commands::tauri_commands::quit_app,
             commands::tauri_commands::cancel_close,
             commands::tauri_commands::frontend_ready,
@@ -499,8 +512,18 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // Every way to quit ends here (the tray, the window's close button, Alt+F4): a copy
+            // of an encrypted snippet whose clearing still waits must not outlive the app in
+            // the clipboard (TASK-58).
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.secret_copies.clear_now();
+                }
+            }
+        });
 }
 
 // ---------------------------------------------------------------------------
