@@ -4,6 +4,7 @@ title: 'Ctrl+Shift+Enter: auto-type the selected snippet, then press Enter'
 status: To Do
 assignee: []
 created_date: '2026-12-05T13:00:29Z'
+updated_date: '2026-12-05T13:29:05Z'
 labels:
   - keyboard
   - autotype
@@ -53,3 +54,9 @@ Sending cannot be undone, so the Enter comes only when the app is sure the text 
 - [ ] #4 New user-facing strings exist in en, uk and de (src/i18n/translations.ts)
 - [ ] #5 After changes to focus, dialogs or screen reader announcements: release exe rebuilt and `just smoke` passes (ask the user before running it)
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+The user's decision of 2026-12-05 (asked in the managing session after TASK-51): keep AC #2. In the main window Ctrl+Enter and Alt+Enter will do nothing (today they copy like Enter), so a stray Ctrl+Enter after a dialog closes neither copies nor sends.
+<!-- SECTION:NOTES:END -->
