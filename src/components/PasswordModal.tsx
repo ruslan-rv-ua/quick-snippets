@@ -8,8 +8,34 @@ import { ModalOverlay } from './ModalOverlay';
 import { FieldError } from './FieldError';
 import { useLanguage } from '../hooks/useLanguage';
 import { useModalKeyboard } from '../hooks/useModalKeyboard';
-import { activateSnippet, autotypeSnippet } from '../hooks/useIpc';
+import { activateSnippet, autotypeSnippet, autotypeSnippetThenEnter } from '../hooks/useIpc';
 import { failureMessage, ipcErrorToString, isWrongPassword } from '../utils/errors';
+import type { TranslationMap } from '../i18n/translations';
+
+/**
+ * What the password is for: Enter copies, Shift+Enter types, Ctrl+Shift+Enter types and then
+ * presses Enter (TASK-62). Also the key of the button's text.
+ */
+export type PasswordAction = 'copy' | 'autotype' | 'autotypeEnter';
+
+/** The backend command of each action. */
+const ACTION_CALLS: Record<PasswordAction, (id: number, password: string) => Promise<void>> = {
+  copy: activateSnippet,
+  autotype: autotypeSnippet,
+  autotypeEnter: autotypeSnippetThenEnter,
+};
+
+/** What failed, for a failure of each action other than a wrong password. */
+function failureFrame(action: PasswordAction, tf: TranslationMap): (reason: string) => string {
+  switch (action) {
+    case 'copy':
+      return tf.snippetCopyFailed;
+    case 'autotype':
+      return tf.snippetAutotypeFailed;
+    case 'autotypeEnter':
+      return tf.snippetAutotypeEnterFailed;
+  }
+}
 
 export interface PasswordModalProps {
   isOpen: boolean;
@@ -17,7 +43,7 @@ export interface PasswordModalProps {
   snippetId: number;
   snippetTitle: string;
   onSuccess: () => void;
-  action?: 'copy' | 'autotype';
+  action?: PasswordAction;
 }
 
 export function PasswordModal({
@@ -65,8 +91,7 @@ export function PasswordModal({
     // Empty the live region first, so the same message is announced again next time.
     setErrorMsg('');
     try {
-      const ipcCall = action === 'autotype' ? autotypeSnippet : activateSnippet;
-      await ipcCall(snippetId, password);
+      await ACTION_CALLS[action](snippetId, password);
       setLoading(false);
       onSuccess();
       onClose();
@@ -80,9 +105,10 @@ export function PasswordModal({
         // password was submitted with the button.
         setTimeout(() => pwdRef.current?.focus(), 10);
       } else {
-        // Not the password's fault (for example a locked database or a busy clipboard): the
-        // password stays, so Enter tries again, and the field is not marked invalid. Focus goes
-        // to the field before the message is set, so the screen reader reads the message once.
+        // Not the password's fault (for example a locked database, a busy clipboard, or a
+        // snippet of several lines for Ctrl+Shift+Enter): the password stays, so Enter tries
+        // again, and the field is not marked invalid. Focus goes to the field before the message
+        // is set, so the screen reader reads the message once.
         pwdRef.current?.focus();
         setFailure(msg);
       }
@@ -152,11 +178,7 @@ export function PasswordModal({
         message={
           failure === null
             ? undefined
-            : failureMessage(
-                action === 'autotype' ? tf.snippetAutotypeFailed : tf.snippetCopyFailed,
-                failure,
-                tf,
-              )
+            : failureMessage(failureFrame(action, tf), failure, tf)
         }
       />
 

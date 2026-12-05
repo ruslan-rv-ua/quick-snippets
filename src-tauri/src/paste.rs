@@ -18,7 +18,11 @@
 //!    as it is and the snippet is typed instead;
 //! 4. presses Ctrl+V (never Shift+Insert: Insert is NVDA's key);
 //! 5. waits until the target has read the text and a short margin more, or until the limit;
-//! 6. puts the saved content back, with the four marks, unless something else was copied in the
+//! 6. for Ctrl+Shift+Enter (TASK-62), presses Enter, only if the target read the text, Shift,
+//!    Ctrl, Alt and Windows are up (it waits for them again) and the foreground window and its
+//!    focus window are still those of Ctrl+V; the target still finds the text in the clipboard
+//!    while it handles the Enter;
+//! 7. puts the saved content back, with the four marks, unless something else was copied in the
 //!    meantime, which then stays; the saved copy and the text are erased.
 //!
 //! The marks keep both the snippet and the restored content out of clipboard history (Win+V),
@@ -32,8 +36,8 @@
 //! An encrypted snippet is pasted only while copying encrypted snippets is allowed (TASK-60);
 //! otherwise it is typed, so its text never reaches the clipboard (`AutotypeChoice::pastes`).
 //!
-//! The steps are kept apart so that TASK-51 can press Enter after the paste and before the
-//! restore. The Windows part (`Paster`) runs them on a thread of its own with a hidden
+//! The steps are kept apart so that the tests can stand in for Windows. The Windows part
+//! (`Paster`) runs them on a thread of its own with a hidden
 //! message-only window, which owns the clipboard while it holds the snippet and answers
 //! WM_RENDERFORMAT. That thread answers messages all the time: another program that reads or
 //! empties the clipboard waits for the owner's answer.
@@ -42,6 +46,7 @@
 //! box, the console, Edge, VS Code, Windows Terminal); a restore 4-5 ms after it still pasted the
 //! exact text. Hence 200 ms of margin and at most 2 s of waiting.
 
+use crate::autotype::{KeyboardTarget, KEYS_HELD, KEYS_RELEASE_LIMIT, TARGET_CHANGED};
 use std::time::{Duration, Instant};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -134,7 +139,8 @@ pub enum PasteOutcome {
 }
 
 /// The failures of a paste. The window is hidden when they happen, so the error sound tells the
-/// user; the text goes back to the frontend like the errors of typing.
+/// user; the text goes back to the frontend like the errors of typing. The Enter of
+/// Ctrl+Shift+Enter adds `KEYS_HELD` and `TARGET_CHANGED` of autotype.rs (TASK-62).
 pub const TARGET_ELEVATED: &str =
     "The program runs as administrator and takes no keys from QuickSnippets";
 pub const NOT_READ: &str = "The program did not take the pasted text";
@@ -144,7 +150,8 @@ pub const NO_ANSWER: &str = "The paste did not finish";
 /// The waits and limits of a paste; the tests use short ones.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
-    /// How long a paste waits for Shift, Ctrl, Alt and Windows to go up before it types instead.
+    /// How long a paste waits for Shift, Ctrl, Alt and Windows to go up before it types instead,
+    /// and before the Enter of Ctrl+Shift+Enter, which it leaves out otherwise.
     pub modifiers: Duration,
     /// How long after Ctrl+V the target may take to read the text.
     pub read: Duration,
@@ -168,7 +175,7 @@ pub struct Limits {
 
 impl Limits {
     pub const APP: Limits = Limits {
-        modifiers: Duration::from_secs(2),
+        modifiers: KEYS_RELEASE_LIMIT,
         read: Duration::from_secs(2),
         margin: Duration::from_millis(200),
         save_tries: 10,
@@ -316,6 +323,10 @@ pub(crate) trait Keys {
     fn wait_for_released_modifiers(&self, limit: Duration) -> bool;
     /// Presses Ctrl+V.
     fn press_paste_key(&self) -> Result<(), String>;
+    /// The foreground window and its focus window now: where Ctrl+V goes (TASK-62).
+    fn keyboard(&self) -> KeyboardTarget;
+    /// Presses Enter, sent the way Ctrl+V is, so that it follows the paste (TASK-62).
+    fn press_enter(&self) -> Result<(), String>;
 }
 
 /// What a restore found.
@@ -353,12 +364,13 @@ pub(crate) trait PasteClipboard {
 }
 
 /// One paste of `text` (`clipboard_text`), the steps of the module comment. `secret`: the text of
-/// an encrypted snippet.
+/// an encrypted snippet. `then_enter`: Ctrl+Shift+Enter, Enter after the paste (TASK-62).
 pub(crate) fn paste_session(
     keys: &dyn Keys,
     clipboard: &mut impl PasteClipboard,
     text: &[u16],
     secret: bool,
+    then_enter: bool,
     limits: &Limits,
     write_by: Instant,
 ) -> PasteOutcome {
@@ -376,24 +388,48 @@ pub(crate) fn paste_session(
         Ok(seq) => seq,
         Err(reason) => return PasteOutcome::TypeInstead(reason),
     };
+    // Where Ctrl+V goes: the only place the Enter of Ctrl+Shift+Enter may go to.
+    let start = then_enter.then(|| keys.keyboard());
     let pressed = keys.press_paste_key();
     let read = pressed.is_ok() && clipboard.wait_for_read(limits.read);
     if read {
         clipboard.pause(limits.margin);
     }
-    // TASK-51: an Enter after the paste goes here, before the restore, sent the way Ctrl+V is.
+    // Before the restore: the target may read the text again while it handles the Enter. No
+    // Enter when nothing was read, so that nothing is sent without the snippet.
+    let entered = match start {
+        Some(start) if read => enter_after_paste(keys, &start, limits),
+        _ => Ok(()),
+    };
     let restored = clipboard.restore(seq);
     if restored == Restore::TextLeft && secret {
         clipboard.clear_later(seq);
     }
-    match (pressed, read, restored) {
+    let restore_failed = matches!(restored, Restore::TextLeft | Restore::Lost);
+    match (pressed, read, entered) {
         (Err(e), _, _) => PasteOutcome::Failed(e),
         (Ok(()), false, _) => PasteOutcome::Failed(NOT_READ.to_string()),
-        (Ok(()), true, Restore::Done | Restore::ChangedSince) => PasteOutcome::Pasted,
-        (Ok(()), true, Restore::TextLeft | Restore::Lost) => {
-            PasteOutcome::Failed(NOT_RESTORED.to_string())
-        }
+        // The user's clipboard comes first: its loss is the failure to hear of.
+        (Ok(()), true, _) if restore_failed => PasteOutcome::Failed(NOT_RESTORED.to_string()),
+        (Ok(()), true, Err(e)) => PasteOutcome::Failed(e),
+        (Ok(()), true, Ok(())) => PasteOutcome::Pasted,
     }
+}
+
+/// The Enter of Ctrl+Shift+Enter after a paste the target has read (TASK-62): pressed only once
+/// Shift, Ctrl, Alt and Windows are up, and only while the keyboard is still where Ctrl+V went.
+fn enter_after_paste(
+    keys: &dyn Keys,
+    start: &KeyboardTarget,
+    limits: &Limits,
+) -> Result<(), String> {
+    if !keys.wait_for_released_modifiers(limits.modifiers) {
+        return Err(KEYS_HELD.to_string());
+    }
+    if !keys.keyboard().is_still(start) {
+        return Err(TARGET_CHANGED.to_string());
+    }
+    keys.press_enter()
 }
 
 pub use system::Paster;
@@ -403,6 +439,7 @@ pub use system::Paster;
 #[cfg(target_os = "windows")]
 mod system {
     use super::*;
+    use crate::autotype::win::{focus_of, keyboard_target, modifier_down};
     use crate::secret_clipboard::system::{
         format_id, global_block, mark_ids, put_marks, set, Opened,
     };
@@ -433,15 +470,15 @@ mod system {
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, GetKeyboardLayout, MapVirtualKeyExW, SendInput, INPUT, INPUT_0,
-        INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_CONTROL,
-        VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+        GetKeyboardLayout, MapVirtualKeyExW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+        KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_CONTROL, VK_RETURN, VK_V,
     };
+    use windows_sys::Win32::UI::TextServices::HKL;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClassNameW,
-        GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, MsgWaitForMultipleObjects,
-        PeekMessageW, RegisterClassW, TranslateMessage, GUITHREADINFO, HWND_MESSAGE, MSG,
-        PM_REMOVE, QS_ALLINPUT, WM_RENDERALLFORMATS, WM_RENDERFORMAT, WNDCLASSW,
+        GetForegroundWindow, GetWindowThreadProcessId, MsgWaitForMultipleObjects, PeekMessageW,
+        RegisterClassW, TranslateMessage, HWND_MESSAGE, MSG, PM_REMOVE, QS_ALLINPUT,
+        WM_RENDERALLFORMATS, WM_RENDERFORMAT, WNDCLASSW,
     };
 
     /// The class of the owner window.
@@ -614,14 +651,6 @@ mod system {
         String::from_utf16_lossy(&name[..length.max(0) as usize])
     }
 
-    /// The window with the keyboard focus in the thread `thread`.
-    fn focus_of(thread: u32) -> Option<HWND> {
-        let mut info: GUITHREADINFO = unsafe { std::mem::zeroed() };
-        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
-        let known = thread != 0 && unsafe { GetGUIThreadInfo(thread, &mut info) } != 0;
-        (known && info.hwndFocus != 0).then_some(info.hwndFocus)
-    }
-
     /// The integrity level of a process: the last part of its mandatory label, 0x2000 for a
     /// normal program, 0x3000 for one run as administrator. `None` when Windows does not say.
     fn integrity_level(process: HANDLE) -> Option<u32> {
@@ -673,15 +702,40 @@ mod system {
         }
     }
 
-    fn modifier_down() -> bool {
-        [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
-            .into_iter()
-            .any(|key| unsafe { GetAsyncKeyState(i32::from(key)) } < 0)
-    }
-
     fn send(inputs: &[INPUT]) -> usize {
         let size = std::mem::size_of::<INPUT>() as i32;
         unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size) as usize }
+    }
+
+    /// The keyboard layout of the foreground window's thread: simulated keys get its scan codes,
+    /// as the target's own key presses have them.
+    fn foreground_layout() -> HKL {
+        unsafe {
+            let foreground = GetForegroundWindow();
+            let thread = if foreground == 0 {
+                0
+            } else {
+                GetWindowThreadProcessId(foreground, std::ptr::null_mut())
+            };
+            GetKeyboardLayout(thread)
+        }
+    }
+
+    /// A press (`up`: a release) of `key`, with its scan code in `layout`.
+    fn key_event(key: VIRTUAL_KEY, up: bool, layout: HKL) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: key,
+                    wScan: unsafe { MapVirtualKeyExW(u32::from(key), MAPVK_VK_TO_VSC, layout) }
+                        as u16,
+                    dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
     }
 
     impl Keys for SystemKeys {
@@ -720,29 +774,8 @@ mod system {
         }
 
         fn press_paste_key(&self) -> Result<(), String> {
-            // The scan codes of the target's keyboard layout, as its own key presses have them.
-            let layout = unsafe {
-                let foreground = GetForegroundWindow();
-                let thread = if foreground == 0 {
-                    0
-                } else {
-                    GetWindowThreadProcessId(foreground, std::ptr::null_mut())
-                };
-                GetKeyboardLayout(thread)
-            };
-            let key = |key: VIRTUAL_KEY, up: bool| INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: key,
-                        wScan: unsafe { MapVirtualKeyExW(u32::from(key), MAPVK_VK_TO_VSC, layout) }
-                            as u16,
-                        dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
-                        time: 0,
-                        dwExtraInfo: 0,
-                    },
-                },
-            };
+            let layout = foreground_layout();
+            let key = |key: VIRTUAL_KEY, up: bool| key_event(key, up, layout);
             let keys = [
                 key(VK_CONTROL, false),
                 key(VK_V, false),
@@ -766,6 +799,30 @@ mod system {
             }
             Err(format!(
                 "Ctrl+V could not be pressed ({sent} of 4 key events sent): {error}"
+            ))
+        }
+
+        fn keyboard(&self) -> KeyboardTarget {
+            keyboard_target()
+        }
+
+        fn press_enter(&self) -> Result<(), String> {
+            let layout = foreground_layout();
+            let keys = [
+                key_event(VK_RETURN, false, layout),
+                key_event(VK_RETURN, true, layout),
+            ];
+            let sent = send(&keys);
+            if sent == keys.len() {
+                return Ok(());
+            }
+            let error = std::io::Error::last_os_error();
+            // An Enter left down would repeat in the target.
+            if sent == 1 {
+                send(&keys[1..]);
+            }
+            Err(format!(
+                "Enter could not be pressed ({sent} of 2 key events sent): {error}"
             ))
         }
     }
@@ -1080,6 +1137,7 @@ mod system {
     struct Job {
         text: Zeroizing<Vec<u16>>,
         secret: bool,
+        then_enter: bool,
         write_by: Instant,
         answer: mpsc::SyncSender<PasteOutcome>,
     }
@@ -1143,8 +1201,9 @@ mod system {
         }
 
         /// Pastes `text` into the foreground program (`paste_session`) and waits until the
-        /// paste is over. `secret`: the text of an encrypted snippet.
-        pub fn paste(&self, text: &str, secret: bool) -> PasteOutcome {
+        /// paste is over. `secret`: the text of an encrypted snippet. `then_enter`: Enter after
+        /// the paste, for Ctrl+Shift+Enter (TASK-62).
+        pub fn paste(&self, text: &str, secret: bool, then_enter: bool) -> PasteOutcome {
             let _one_at_a_time = lock(&self.one_at_a_time);
             let Some(shared) = self.worker() else {
                 return PasteOutcome::TypeInstead(TypeReason::Unavailable);
@@ -1153,6 +1212,7 @@ mod system {
             *lock(&shared.job) = Some(Job {
                 text: clipboard_text(text),
                 secret,
+                then_enter,
                 write_by: Instant::now() + self.limits.write_by,
                 answer,
             });
@@ -1260,6 +1320,7 @@ mod system {
                         &mut clipboard,
                         &job.text,
                         job.secret,
+                        job.then_enter,
                         &limits,
                         job.write_by,
                     )
@@ -1339,7 +1400,15 @@ mod system {
             setup: Arc<dyn Fn() + Send + Sync>,
             reads: Mutex<mpsc::Sender<Read>>,
             threads: Mutex<Vec<JoinHandle<()>>>,
+            /// The text in the clipboard at each Enter (TASK-62).
+            enters: Mutex<Vec<Option<String>>>,
         }
+
+        /// Where the keyboard is in a test: always in the same window.
+        const KEYBOARD: KeyboardTarget = KeyboardTarget {
+            foreground: 1,
+            focus: 2,
+        };
 
         impl Keys for StandInKeys {
             fn target(&self) -> Target {
@@ -1367,6 +1436,16 @@ mod system {
                         Reaction::Reads | Reaction::Ignores => {}
                     }
                 }));
+                Ok(())
+            }
+
+            fn keyboard(&self) -> KeyboardTarget {
+                KEYBOARD
+            }
+
+            fn press_enter(&self) -> Result<(), String> {
+                // What a target that reads the clipboard again at the Enter would find.
+                lock(&self.enters).push(text_in_clipboard());
                 Ok(())
             }
         }
@@ -1466,6 +1545,7 @@ mod system {
                     setup: Arc::clone(&setup),
                     reads: Mutex::new(sender),
                     threads: Mutex::new(Vec::new()),
+                    enters: Mutex::new(Vec::new()),
                 });
                 let copies = SecretCopies::new(SystemClipboard, FAST_CLEARING);
                 let paster = Paster::with(Arc::clone(&copies), keys.clone(), setup, limits);
@@ -1479,7 +1559,17 @@ mod system {
             }
 
             fn paste(&self, text: &str, secret: bool) -> PasteOutcome {
-                self.paster.as_ref().unwrap().paste(text, secret)
+                self.paster.as_ref().unwrap().paste(text, secret, false)
+            }
+
+            /// A paste of Ctrl+Shift+Enter (TASK-62).
+            fn paste_then_enter(&self, text: &str) -> PasteOutcome {
+                self.paster.as_ref().unwrap().paste(text, false, true)
+            }
+
+            /// The text in the clipboard at each Enter so far.
+            fn enters(&self) -> Vec<Option<String>> {
+                lock(&self.keys.enters).clone()
             }
 
             /// The texts the stand-in has read so far.
@@ -1535,6 +1625,34 @@ mod system {
             let formats = formats_in_clipboard();
             assert_marked_first(&formats);
             assert_eq!(formats[4], CF_UNICODETEXT);
+            assert!(test.enters().is_empty(), "Shift+Enter presses no Enter");
+        }
+
+        /// TASK-62: the Enter of Ctrl+Shift+Enter comes after the target has read the text and
+        /// before the restore, so that a target reading again at the Enter still finds the text.
+        #[test]
+        fn test_enter_after_a_paste_comes_while_the_text_is_still_in_the_clipboard() {
+            const ONE_LINE: &str = "один рядок 😀";
+            let test = TestPaste::new(Reaction::Reads);
+            copy_text_as_another_program(PREVIOUS);
+            assert_eq!(test.paste_then_enter(ONE_LINE), PasteOutcome::Pasted);
+            assert_eq!(test.reads()[0].text.as_deref(), Some(ONE_LINE));
+            assert_eq!(test.enters(), [Some(ONE_LINE.to_string())]);
+            assert_eq!(text_in_clipboard().as_deref(), Some(PREVIOUS));
+            assert_marked_first(&formats_in_clipboard());
+        }
+
+        /// TASK-62: no Enter when nothing read the text, so nothing is sent without it.
+        #[test]
+        fn test_no_enter_after_a_paste_nobody_read() {
+            let test = TestPaste::new(Reaction::Ignores);
+            copy_text_as_another_program(PREVIOUS);
+            assert_eq!(
+                test.paste_then_enter("один рядок"),
+                PasteOutcome::Failed(NOT_READ.to_string())
+            );
+            assert!(test.enters().is_empty());
+            assert_eq!(text_in_clipboard().as_deref(), Some(PREVIOUS));
         }
 
         /// The data of every format in the clipboard but the marks: blocks of memory as their
@@ -1823,7 +1941,7 @@ mod system {
             Paster
         }
 
-        pub fn paste(&self, _text: &str, _secret: bool) -> PasteOutcome {
+        pub fn paste(&self, _text: &str, _secret: bool, _then_enter: bool) -> PasteOutcome {
             PasteOutcome::TypeInstead(TypeReason::Unavailable)
         }
     }
@@ -1834,7 +1952,7 @@ mod system {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     // ── The setting ──
@@ -2025,6 +2143,12 @@ mod tests {
 
     // ── The steps ──
 
+    /// Where the keyboard is at Ctrl+V in a test.
+    const START: KeyboardTarget = KeyboardTarget {
+        foreground: 10,
+        focus: 11,
+    };
+
     /// What happens in a test paste.
     #[derive(Clone)]
     struct Scene {
@@ -2035,6 +2159,12 @@ mod tests {
         read: bool,
         restore: Restore,
         secret: bool,
+        /// Ctrl+Shift+Enter (TASK-62), and what its Enter finds.
+        then_enter: bool,
+        keyboard_at_start: KeyboardTarget,
+        modifiers_released_at_enter: bool,
+        keyboard_at_enter: KeyboardTarget,
+        enter: Result<(), String>,
     }
 
     impl Default for Scene {
@@ -2047,28 +2177,74 @@ mod tests {
                 read: true,
                 restore: Restore::Done,
                 secret: false,
+                then_enter: false,
+                keyboard_at_start: START,
+                modifiers_released_at_enter: true,
+                keyboard_at_enter: START,
+                enter: Ok(()),
             }
         }
     }
 
     type Log = Rc<RefCell<Vec<String>>>;
 
-    struct FakeKeys(Log, Scene);
+    struct FakeKeys {
+        log: Log,
+        scene: Scene,
+        /// How many times the modifiers and the keyboard have been looked at.
+        waits: Cell<u32>,
+        looks: Cell<u32>,
+    }
+
+    impl FakeKeys {
+        fn new(log: Log, scene: Scene) -> FakeKeys {
+            FakeKeys {
+                log,
+                scene,
+                waits: Cell::new(0),
+                looks: Cell::new(0),
+            }
+        }
+
+        fn note(&self, step: String) {
+            self.log.borrow_mut().push(step);
+        }
+    }
 
     impl Keys for FakeKeys {
         fn target(&self) -> Target {
-            self.0.borrow_mut().push("target".to_string());
-            self.1.target
+            self.note("target".to_string());
+            self.scene.target
         }
 
         fn wait_for_released_modifiers(&self, limit: Duration) -> bool {
-            self.0.borrow_mut().push(format!("modifiers {limit:?}"));
-            self.1.modifiers_released
+            self.note(format!("modifiers {limit:?}"));
+            self.waits.set(self.waits.get() + 1);
+            if self.waits.get() == 1 {
+                self.scene.modifiers_released
+            } else {
+                self.scene.modifiers_released_at_enter
+            }
         }
 
         fn press_paste_key(&self) -> Result<(), String> {
-            self.0.borrow_mut().push("Ctrl+V".to_string());
-            self.1.key.clone()
+            self.note("Ctrl+V".to_string());
+            self.scene.key.clone()
+        }
+
+        fn keyboard(&self) -> KeyboardTarget {
+            self.note("keyboard".to_string());
+            self.looks.set(self.looks.get() + 1);
+            if self.looks.get() == 1 {
+                self.scene.keyboard_at_start
+            } else {
+                self.scene.keyboard_at_enter
+            }
+        }
+
+        fn press_enter(&self) -> Result<(), String> {
+            self.note("Enter".to_string());
+            self.scene.enter.clone()
         }
     }
 
@@ -2102,7 +2278,7 @@ mod tests {
 
     fn run(scene: Scene) -> (PasteOutcome, Vec<String>) {
         let log = Log::default();
-        let keys = FakeKeys(Rc::clone(&log), scene.clone());
+        let keys = FakeKeys::new(Rc::clone(&log), scene.clone());
         let mut clipboard = FakeClipboard(Rc::clone(&log), scene.clone());
         let text = clipboard_text("рядок\nдругий");
         let outcome = paste_session(
@@ -2110,6 +2286,7 @@ mod tests {
             &mut clipboard,
             &text,
             scene.secret,
+            scene.then_enter,
             &Limits::APP,
             Instant::now() + Duration::from_secs(60),
         );
@@ -2260,5 +2437,173 @@ mod tests {
             assert_eq!(outcome, PasteOutcome::Failed(NOT_RESTORED.to_string()));
             assert_eq!(log.last().map(String::as_str), Some("restore 7"));
         }
+    }
+
+    // ── Enter after the paste (Ctrl+Shift+Enter, TASK-62) ──
+
+    fn run_then_enter(scene: Scene) -> (PasteOutcome, Vec<String>) {
+        run(Scene {
+            then_enter: true,
+            ..scene
+        })
+    }
+
+    /// The steps of Ctrl+Shift+Enter up to Ctrl+V: the keyboard is noted right before it.
+    fn steps_then_enter(rest: &[&str]) -> Vec<String> {
+        UP_TO_THE_KEY[..3]
+            .iter()
+            .chain(&["keyboard", "Ctrl+V"])
+            .chain(rest)
+            .map(|step| step.to_string())
+            .collect()
+    }
+
+    /// After the read and its margin, and before the restore; the keys and the window are looked
+    /// at again right before it.
+    #[test]
+    fn test_enter_comes_after_the_read_and_before_the_restore() {
+        let (outcome, log) = run_then_enter(Scene::default());
+        assert_eq!(outcome, PasteOutcome::Pasted);
+        assert_eq!(
+            log,
+            steps_then_enter(&[
+                "wait for read 2s",
+                "pause 200ms",
+                "modifiers 2s",
+                "keyboard",
+                "Enter",
+                "restore 7",
+            ])
+        );
+    }
+
+    #[test]
+    fn test_no_enter_when_the_target_did_not_read() {
+        let (outcome, log) = run_then_enter(Scene {
+            read: false,
+            ..Scene::default()
+        });
+        assert_eq!(outcome, PasteOutcome::Failed(NOT_READ.to_string()));
+        assert_eq!(log, steps_then_enter(&["wait for read 2s", "restore 7"]));
+    }
+
+    #[test]
+    fn test_no_enter_when_ctrl_v_was_refused() {
+        let (outcome, log) = run_then_enter(Scene {
+            key: Err("refused".to_string()),
+            ..Scene::default()
+        });
+        assert_eq!(outcome, PasteOutcome::Failed("refused".to_string()));
+        assert_eq!(log, steps_then_enter(&["restore 7"]));
+    }
+
+    #[test]
+    fn test_no_enter_while_a_modifier_key_stays_down() {
+        let (outcome, log) = run_then_enter(Scene {
+            modifiers_released_at_enter: false,
+            ..Scene::default()
+        });
+        assert_eq!(outcome, PasteOutcome::Failed(KEYS_HELD.to_string()));
+        assert_eq!(
+            log,
+            steps_then_enter(&[
+                "wait for read 2s",
+                "pause 200ms",
+                "modifiers 2s",
+                "restore 7"
+            ])
+        );
+    }
+
+    #[test]
+    fn test_no_enter_once_the_keyboard_has_moved() {
+        for moved in [
+            // Another window in front.
+            KeyboardTarget {
+                foreground: 12,
+                focus: 11,
+            },
+            // Another field of the same window.
+            KeyboardTarget {
+                foreground: 10,
+                focus: 13,
+            },
+            // No window in front.
+            KeyboardTarget::default(),
+        ] {
+            let (outcome, log) = run_then_enter(Scene {
+                keyboard_at_enter: moved,
+                ..Scene::default()
+            });
+            assert_eq!(
+                outcome,
+                PasteOutcome::Failed(TARGET_CHANGED.to_string()),
+                "{moved:?}"
+            );
+            assert_eq!(
+                log,
+                steps_then_enter(&[
+                    "wait for read 2s",
+                    "pause 200ms",
+                    "modifiers 2s",
+                    "keyboard",
+                    "restore 7",
+                ]),
+                "{moved:?}"
+            );
+        }
+    }
+
+    /// Without a window in front at Ctrl+V nobody can tell where the text went.
+    #[test]
+    fn test_no_enter_without_a_window_in_front_at_ctrl_v() {
+        let (outcome, log) = run_then_enter(Scene {
+            keyboard_at_start: KeyboardTarget::default(),
+            keyboard_at_enter: KeyboardTarget::default(),
+            ..Scene::default()
+        });
+        assert_eq!(outcome, PasteOutcome::Failed(TARGET_CHANGED.to_string()));
+        assert!(!log.contains(&"Enter".to_string()), "{log:?}");
+    }
+
+    #[test]
+    fn test_refused_enter_fails_after_the_restore() {
+        let (outcome, log) = run_then_enter(Scene {
+            enter: Err("Enter refused".to_string()),
+            ..Scene::default()
+        });
+        assert_eq!(outcome, PasteOutcome::Failed("Enter refused".to_string()));
+        assert_eq!(log[log.len() - 2..], ["Enter", "restore 7"]);
+    }
+
+    /// A failed restore is the failure reported, Enter or not: the user's clipboard is lost.
+    #[test]
+    fn test_failed_restore_after_the_enter_is_the_failure_reported() {
+        for enter in [Ok(()), Err("Enter refused".to_string())] {
+            let (outcome, _) = run_then_enter(Scene {
+                restore: Restore::Lost,
+                enter: enter.clone(),
+                ..Scene::default()
+            });
+            assert_eq!(
+                outcome,
+                PasteOutcome::Failed(NOT_RESTORED.to_string()),
+                "{enter:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_encrypted_text_left_after_the_enter_is_cleared_later() {
+        let (outcome, log) = run_then_enter(Scene {
+            restore: Restore::TextLeft,
+            secret: true,
+            ..Scene::default()
+        });
+        assert_eq!(outcome, PasteOutcome::Failed(NOT_RESTORED.to_string()));
+        assert_eq!(
+            log[log.len() - 3..],
+            ["Enter", "restore 7", "clear later 7"]
+        );
     }
 }

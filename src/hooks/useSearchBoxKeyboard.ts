@@ -8,6 +8,8 @@ interface UseSearchBoxKeyboardParams {
   onNavigate: (index: number) => void;
   onSelect: (snippet: SearchResult) => void;
   onAutotype?: (snippet: SearchResult) => void;
+  /** Ctrl+Shift+Enter: auto-type, then Enter (TASK-62). */
+  onAutotypeEnter?: (snippet: SearchResult) => void;
   onEscape: () => void;
   onSetValue: (value: string) => void;
   /**
@@ -26,6 +28,7 @@ export const useSearchBoxKeyboard = ({
   onNavigate,
   onSelect,
   onAutotype,
+  onAutotypeEnter,
   onEscape,
   onSetValue,
   onListFocus,
@@ -81,14 +84,21 @@ export const useSearchBoxKeyboard = ({
           onListFocus?.(false);
           break;
         }
+        // Enter copies, Shift+Enter types, Ctrl+Shift+Enter types and then presses Enter
+        // (TASK-62). Any other combination does nothing: Ctrl+Enter or Alt+Enter, pressed by
+        // mistake for Ctrl+Shift+Enter, must not copy and hide the window.
         case 'Enter': {
-          if (activeIndex >= 0 && snippets[activeIndex]) {
-            e.preventDefault();
-            if (e.shiftKey && onAutotype) {
-              onAutotype(snippets[activeIndex]);
-            } else {
-              onSelect(snippets[activeIndex]);
-            }
+          const snippet = activeIndex >= 0 ? snippets[activeIndex] : undefined;
+          if (!snippet) break;
+          e.preventDefault();
+          if (e.altKey || e.metaKey) break;
+          if (e.ctrlKey) {
+            // A held key repeats: one press, one Enter in the other program.
+            if (e.shiftKey && !e.repeat) onAutotypeEnter?.(snippet);
+          } else if (e.shiftKey && onAutotype) {
+            onAutotype(snippet);
+          } else {
+            onSelect(snippet);
           }
           break;
         }
@@ -110,7 +120,7 @@ export const useSearchBoxKeyboard = ({
         }
       }
     },
-    [activeIndex, snippets, value, onNavigate, onSelect, onAutotype, onEscape, onSetValue, onListFocus],
+    [activeIndex, snippets, value, onNavigate, onSelect, onAutotype, onAutotypeEnter, onEscape, onSetValue, onListFocus],
   );
 
   return { handleKeyDown };

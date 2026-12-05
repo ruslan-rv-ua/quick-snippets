@@ -171,6 +171,73 @@ describe('SearchBox', () => {
     expect(onAutotype).not.toHaveBeenCalled();
   });
 
+  // ── Ctrl+Shift+Enter: auto-type, then Enter (TASK-62) ──
+
+  function renderWithEveryEnter() {
+    const handlers = { onActivate: vi.fn(), onAutotype: vi.fn(), onAutotypeEnter: vi.fn() };
+    renderSearchBox({ snippets: mockSnippets, activeIndex: 1, ...handlers });
+    return handlers;
+  }
+
+  it('Ctrl+Shift+Enter calls onAutotypeEnter with the active snippet, and nothing else', () => {
+    const { onActivate, onAutotype, onAutotypeEnter } = renderWithEveryEnter();
+    const pressed = fireEvent.keyDown(screen.getByRole('combobox'), {
+      key: 'Enter',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(onAutotypeEnter).toHaveBeenCalledOnce();
+    expect(onAutotypeEnter).toHaveBeenCalledWith(mockSnippets[1]);
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(onAutotype).not.toHaveBeenCalled();
+    expect(pressed).toBe(false);
+  });
+
+  it('Ctrl+Shift+Enter held down acts once: a repeat does nothing', () => {
+    const { onAutotypeEnter } = renderWithEveryEnter();
+    fireEvent.keyDown(screen.getByRole('combobox'), {
+      key: 'Enter',
+      ctrlKey: true,
+      shiftKey: true,
+      repeat: true,
+    });
+    expect(onAutotypeEnter).not.toHaveBeenCalled();
+  });
+
+  it('Ctrl+Shift+Enter with no active snippet does nothing', () => {
+    const onAutotypeEnter = vi.fn();
+    renderSearchBox({ snippets: mockSnippets, activeIndex: -1, onAutotypeEnter });
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter', ctrlKey: true, shiftKey: true });
+    expect(onAutotypeEnter).not.toHaveBeenCalled();
+  });
+
+  // AC 2: pressed by mistake for Ctrl+Shift+Enter, these must not copy and hide the window.
+  it.each([
+    ['Ctrl+Enter', { ctrlKey: true }],
+    ['Alt+Enter', { altKey: true }],
+    ['Ctrl+Alt+Enter', { ctrlKey: true, altKey: true }],
+    ['Alt+Shift+Enter', { altKey: true, shiftKey: true }],
+    ['Ctrl+Alt+Shift+Enter', { ctrlKey: true, altKey: true, shiftKey: true }],
+    ['Windows+Enter', { metaKey: true }],
+  ])('%s does nothing', (_name, modifiers) => {
+    const { onActivate, onAutotype, onAutotypeEnter } = renderWithEveryEnter();
+    const pressed = fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter', ...modifiers });
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(onAutotype).not.toHaveBeenCalled();
+    expect(onAutotypeEnter).not.toHaveBeenCalled();
+    expect(pressed).toBe(false);
+  });
+
+  it('Enter and Shift+Enter still copy and type', () => {
+    const { onActivate, onAutotype, onAutotypeEnter } = renderWithEveryEnter();
+    const search = screen.getByRole('combobox');
+    fireEvent.keyDown(search, { key: 'Enter' });
+    fireEvent.keyDown(search, { key: 'Enter', shiftKey: true });
+    expect(onActivate).toHaveBeenCalledOnce();
+    expect(onAutotype).toHaveBeenCalledOnce();
+    expect(onAutotypeEnter).not.toHaveBeenCalled();
+  });
+
   it('Escape on non-empty query clears query and stops propagation', () => {
     const onChange = vi.fn();
     const parentHandler = vi.fn();

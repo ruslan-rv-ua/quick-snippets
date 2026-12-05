@@ -55,6 +55,16 @@ export function autotypeSnippet(id: number, password: string): Promise<void> {
   return invoke<void>('autotype_snippet', { id, password });
 }
 
+/**
+ * Ctrl+Shift+Enter (TASK-62): auto-type a snippet of one line as `autotypeSnippet` does, then
+ * press Enter in the program. The backend checks that the snippet has one line, after decryption:
+ * a snippet of several lines is refused with `MULTI_LINE` (src/utils/errors.ts) before anything
+ * happens. IPC response is always `void` — plaintext is never returned.
+ */
+export function autotypeSnippetThenEnter(id: number, password: string): Promise<void> {
+  return invoke<void>('autotype_snippet_then_enter', { id, password });
+}
+
 export function updateSnippet(
   id: number,
   title: string,

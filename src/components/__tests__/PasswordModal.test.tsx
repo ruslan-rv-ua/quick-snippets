@@ -198,6 +198,33 @@ describe('PasswordModal', () => {
       expect(mockInvoke).toHaveBeenCalledWith('autotype_snippet', { id: 5, password: 'mypass' });
     });
   });
+
+  // ── Auto-type, then Enter (Ctrl+Shift+Enter, TASK-62) ───────────────
+
+  it.each([
+    ['en', 'Auto-type and press Enter'],
+    ['uk', 'Надрукувати й натиснути Enter'],
+    ['de', 'Tippen und Enter drücken'],
+  ] as const)('the button says that Enter follows (%s)', async (language, name) => {
+    mockInvoke.mockImplementation(async (cmd: string) => (cmd === 'get_settings' ? { language } : undefined));
+    renderModal({ action: 'autotypeEnter' });
+    expect(await screen.findByRole('button', { name })).toBeInTheDocument();
+  });
+
+  it('calls autotype_snippet_then_enter when action is autotypeEnter', async () => {
+    mockInvoke.mockResolvedValue(undefined);
+    const onSuccess = vi.fn();
+    renderModal({ action: 'autotypeEnter', onSuccess });
+    fireEvent.change(screen.getByLabelText(/^(password|пароль)$/i), { target: { value: 'mypass' } });
+    fireEvent.keyDown(screen.getByLabelText(/^(password|пароль)$/i), { key: 'Enter' });
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith('autotype_snippet_then_enter', { id: 5, password: 'mypass' });
+    });
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+    const decrypts = mockInvoke.mock.calls.filter(([cmd]) => cmd === 'activate_snippet' || cmd === 'autotype_snippet');
+    expect(decrypts).toHaveLength(0);
+  });
+
   // Only a wrong password is the password's fault. Any other failure (a locked database, damaged
   // content, the clipboard) gets its own message above the buttons, and the password stays.
   describe('a failure that is not a wrong password', () => {
@@ -209,14 +236,14 @@ describe('PasswordModal', () => {
       uk: 'Не вдалося скопіювати сніпет. Причина: database is locked.',
       de: 'Das Snippet ließ sich nicht kopieren. Grund: database is locked.',
     };
-    const decrypts = () =>
-      mockInvoke.mock.calls.filter(([cmd]) => cmd === 'activate_snippet' || cmd === 'autotype_snippet').length;
+    const DECRYPTING = ['activate_snippet', 'autotype_snippet', 'autotype_snippet_then_enter'];
+    const decrypts = () => mockInvoke.mock.calls.filter(([cmd]) => DECRYPTING.includes(cmd)).length;
 
     function backend(language: string, error: unknown = LOCKED) {
       mockInvoke.mockImplementation(async (cmd: string) => {
         if (cmd === 'get_settings') return { language };
         if (cmd === 'get_system_language') return 'en';
-        if (cmd === 'activate_snippet' || cmd === 'autotype_snippet') throw error;
+        if (DECRYPTING.includes(cmd)) throw error;
         return undefined;
       });
     }
@@ -318,6 +345,42 @@ describe('PasswordModal', () => {
       await waitFor(() =>
         expect(message()).toHaveTextContent('Could not type the snippet. Reason: database is locked.'));
       expect(decrypts()).toBe(1);
+    });
+
+    it.each([
+      ['database is locked', 'database is locked.'],
+      ['Shift, Ctrl, Alt or the Windows key stayed down',
+        'Shift, Ctrl, Alt or the Windows key was still held after 2 seconds.'],
+      ['The keyboard moved to another window or field before Enter',
+        'the keyboard moved to another window or field before Enter, so Enter was not pressed.'],
+    ])('auto-type with Enter says that it could not type and press Enter (%s)', async (error, reason) => {
+      backend('en', error);
+      renderModal({ action: 'autotypeEnter' });
+      submit();
+      await waitFor(() =>
+        expect(message().textContent).toBe(`Could not type the snippet and press Enter. Reason: ${reason}`));
+      expect(decrypts()).toBe(1);
+    });
+
+    // TASK-62: the backend refuses a snippet of several lines after decryption. Nothing failed,
+    // so the notice comes alone, with what to do instead; the password stays.
+    it.each([
+      ['en', 'Cancel',
+        'This snippet has more than one line, and Ctrl+Shift+Enter is for single-line snippets only. Shift+Enter types it without pressing Enter.'],
+      ['uk', 'Скасувати',
+        'Цей сніпет має кілька рядків, а Ctrl+Shift+Enter — лише для однорядкових. Shift+Enter надрукує його без натискання Enter.'],
+      ['de', 'Abbrechen',
+        'Dieses Snippet hat mehrere Zeilen, und Strg+Umschalt+Enter ist nur für einzeilige Snippets. Umschalt+Enter tippt es, ohne Enter zu drücken.'],
+    ] as const)('says that Ctrl+Shift+Enter is for one line only (%s)', async (language, cancel, text) => {
+      backend(language, 'The snippet has more than one line');
+      renderModal({ action: 'autotypeEnter' });
+      await screen.findByRole('button', { name: cancel });
+      submit();
+      await waitFor(() => expect(message().textContent).toBe(text));
+      expect(document.getElementById('pwd-error')).toBeEmptyDOMElement();
+      expect(field()).toHaveValue('right one');
+      expect(field()).not.toHaveAttribute('aria-invalid');
+      expect(field()).toHaveFocus();
     });
 
     it.each([['uk'], ['de']] as const)('says it in the language of the app (%s)', async (language) => {
