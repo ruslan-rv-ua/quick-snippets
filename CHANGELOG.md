@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.4.0 - 2026-12-05
+
 ### Before you upgrade
 - After the update, Enter no longer copies encrypted snippets until you turn copying them on in the settings (see Changed). Shift+Enter still types them.
 - Going back to 0.3.8 or older is safe: your snippets and settings stay as they are. Those versions copy encrypted snippets with Enter whatever you chose in this version, without keeping them out of clipboard history and without clearing them. When they save their settings, they drop the two new choices of the Clipboard group: after you update again, copying encrypted snippets is off and the clipboard is cleared after 1 minute, until you choose otherwise. They also always type with Shift+Enter, and when they save their settings, they drop the new auto-type method as well: after you update again, auto-type types character by character until you choose pasting again. In those versions Ctrl+Shift+Enter auto-types without pressing Enter, as Shift+Enter does, and Ctrl+Enter and Alt+Enter in the main window copy, as Enter does.
