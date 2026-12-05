@@ -4,8 +4,10 @@ title: Stop NVDA from reading every select's value when the settings dialog open
 status: To Do
 assignee: []
 created_date: '2026-12-05T12:11:30Z'
+updated_date: '2026-12-05T12:13:02Z'
 labels:
   - accessibility frontend settings
+milestone: m-2
 dependencies: []
 references:
   - src/components/SettingsModal.tsx
