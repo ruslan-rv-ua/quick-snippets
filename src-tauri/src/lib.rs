@@ -436,6 +436,7 @@ pub fn run() {
             commands::tauri_commands::save_settings,
             commands::tauri_commands::get_pending_notification,
             commands::tauri_commands::autotype_snippet,
+            commands::tauri_commands::autotype_snippet_then_enter,
             commands::tauri_commands::quit_app,
             commands::tauri_commands::cancel_close,
             commands::tauri_commands::frontend_ready,

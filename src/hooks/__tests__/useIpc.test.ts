@@ -16,6 +16,7 @@ import {
   createSnippet,
   activateSnippet,
   autotypeSnippet,
+  autotypeSnippetThenEnter,
   updateSnippet,
   deleteSnippet,
   getSettings,
@@ -254,6 +255,39 @@ describe('autotypeSnippet', () => {
     mockInvoke.mockRejectedValueOnce(new Error('UIPI blocked'));
 
     await expect(autotypeSnippet(1, '')).rejects.toThrow('UIPI blocked');
+  });
+});
+
+// ── autotypeSnippetThenEnter (Ctrl+Shift+Enter, TASK-62) ─────────────────
+
+describe('autotypeSnippetThenEnter', () => {
+  it('calls invoke with "autotype_snippet_then_enter" and id/password', async () => {
+    mockInvoke.mockResolvedValueOnce(undefined);
+
+    await autotypeSnippetThenEnter(3, '');
+
+    expect(mockInvoke).toHaveBeenCalledOnce();
+    expect(mockInvoke).toHaveBeenCalledWith('autotype_snippet_then_enter', { id: 3, password: '' });
+  });
+
+  it('passes the password for encrypted snippets', async () => {
+    mockInvoke.mockResolvedValueOnce(undefined);
+
+    await autotypeSnippetThenEnter(5, 'secret');
+
+    expect(mockInvoke).toHaveBeenCalledWith('autotype_snippet_then_enter', { id: 5, password: 'secret' });
+  });
+
+  it('resolves with undefined (plaintext is NEVER returned)', async () => {
+    mockInvoke.mockResolvedValueOnce(undefined);
+
+    expect(await autotypeSnippetThenEnter(1, '')).toBeUndefined();
+  });
+
+  it('propagates errors', async () => {
+    mockInvoke.mockRejectedValueOnce('The snippet has more than one line');
+
+    await expect(autotypeSnippetThenEnter(1, '')).rejects.toBe('The snippet has more than one line');
   });
 });
 

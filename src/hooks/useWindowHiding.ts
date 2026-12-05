@@ -1,6 +1,7 @@
 import { useEffect, useCallback } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { SearchBoxHandle } from '../components/SearchBox';
+import type { PasswordAction } from '../components/PasswordModal';
 import { useWindowEvents } from './useWindowEvents';
 
 export interface UseWindowHidingParams {
@@ -18,7 +19,8 @@ export interface UseWindowHidingParams {
   setShowCreate: (show: boolean) => void;
   setShowSettings: (show: boolean) => void;
   setShowExit: (show: boolean) => void;
-  setAutotypeMode?: (mode: boolean) => void;
+  /** What the password dialog does; back to copying when the window hides. */
+  setPasswordAction?: (action: PasswordAction) => void;
   /** Called whenever the window is shown or gets the keyboard back; first at the first show. */
   onWindowShown?: () => void;
 }
@@ -50,7 +52,7 @@ export function useWindowHiding(params: UseWindowHidingParams): UseWindowHidingR
     setShowCreate,
     setShowSettings,
     setShowExit,
-    setAutotypeMode,
+    setPasswordAction,
     onWindowShown,
   } = params;
 
@@ -68,9 +70,9 @@ export function useWindowHiding(params: UseWindowHidingParams): UseWindowHidingR
     // With a dialog open, the screen reader still returns to the selected snippet when it closes.
     if (!anyModalOpen) setListFocused?.(false);
     setShowPassword(false);
-    setAutotypeMode?.(false); // RC-1: reset autotype mode when the window hides
+    setPasswordAction?.('copy'); // RC-1: reset the password action when the window hides
     // Other modals stay open
-  }, [setQuery, setActiveIndex, setListFocused, setShowPassword, setAutotypeMode, anyModalOpen]);
+  }, [setQuery, setActiveIndex, setListFocused, setShowPassword, setPasswordAction, anyModalOpen]);
 
   // ── Focus search box when no modal is open ────────────────────────────
   const focusSearch = useCallback(() => {

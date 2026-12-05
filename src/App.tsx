@@ -12,6 +12,7 @@ import { useKeyboard } from './hooks/useKeyboard';
 import {
   activateSnippet,
   autotypeSnippet,
+  autotypeSnippetThenEnter,
   getPendingNotification,
   cancelClose,
   frontendReady,
@@ -26,13 +27,14 @@ import { CreateSnippetModal } from './components/CreateSnippetModal';
 import { EditSnippetModal } from './components/EditSnippetModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { PasswordModal } from './components/PasswordModal';
+import type { PasswordAction } from './components/PasswordModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ExitConfirmModal } from './components/ExitConfirmModal';
 import { KeyboardHelpModal } from './components/KeyboardHelpModal';
 import { ToastContainer } from './components/ToastContainer';
 
 import type { SearchResult } from './types';
-import { asSentence, failureToast, ipcErrorToString } from './utils/errors';
+import { asSentence, failureToast, ipcErrorToString, isMultiLine } from './utils/errors';
 import './styles/theme.css';
 
 function getSortLabelKey(mode: string, direction: string): string {
@@ -57,10 +59,10 @@ const DEFAULT_DIRECTIONS: Record<string, string> = {
 };
 
 /**
- * How long the notice stays that copying encrypted snippets is turned off: it holds advice to be
- * read, as a notice about damage does.
+ * How long a notice with advice to be read stays, as a notice about damage does: copying
+ * encrypted snippets is turned off, or Ctrl+Shift+Enter refused a snippet of several lines.
  */
-const ENCRYPTED_COPY_OFF_TOAST_MS = 8000;
+const ADVICE_TOAST_MS = 8000;
 
 /**
  * Main application component (inside theme/language providers).
@@ -109,7 +111,8 @@ function AppInner(): React.ReactElement {
   } = useSearchLogic({ sortMode, sortDirection });
 
   const searchRef = useRef<SearchBoxHandle>(null);
-  const [autotypeMode, setAutotypeMode] = useState(false);
+  // What the password dialog does with the password: copy, type, or type and press Enter.
+  const [passwordAction, setPasswordAction] = useState<PasswordAction>('copy');
 
   // ── Tell the backend when the page is ready to be seen ────────────────
   // The window is created hidden, and without "Start in tray" the backend shows it only after
@@ -191,7 +194,7 @@ function AppInner(): React.ReactElement {
     setShowCreate,
     setShowSettings,
     setShowExit,
-    setAutotypeMode,
+    setPasswordAction,
     onWindowShown: () => {
       setShownOnce(true);
       setShownCount((n) => n + 1);
@@ -222,10 +225,11 @@ function AppInner(): React.ReactElement {
         getSettings()
           .then((s) => {
             if (s.allow_encrypted_copy === true) {
+              setPasswordAction('copy');
               setPasswordSnippet(snippet);
               setShowPassword(true);
             } else {
-              addToast(t('encryptedCopyOff'), 'info', ENCRYPTED_COPY_OFF_TOAST_MS);
+              addToast(t('encryptedCopyOff'), 'info', ADVICE_TOAST_MS);
             }
           })
           .catch((err: unknown) => showActionError(err, tf.snippetCopyFailed));
@@ -245,7 +249,7 @@ function AppInner(): React.ReactElement {
   const handleAutotype = useCallback(
     (snippet: SearchResult) => {
       if (snippet.is_encrypted) {
-        setAutotypeMode(true);
+        setPasswordAction('autotype');
         setPasswordSnippet(snippet);
         setShowPassword(true);
       } else {
@@ -255,6 +259,35 @@ function AppInner(): React.ReactElement {
             hideWindow();
           })
           .catch((err: unknown) => showActionError(err, tf.snippetAutotypeFailed));
+      }
+    },
+    [t, tf, addToast, hideWindow, setPasswordSnippet, setShowPassword, showActionError],
+  );
+
+  // ── Auto-type, then Enter (Ctrl+Shift+Enter, TASK-62) ──────────────────
+  // As Shift+Enter, then the backend presses Enter in the program. Only for a snippet of one
+  // line, which the backend checks, after decryption: a snippet of several lines is refused before
+  // the window hides, and a notice without a button (a toast, read once by screen readers) says
+  // to use Shift+Enter. The window stays, so Shift+Enter can follow at once.
+  const handleAutotypeEnter = useCallback(
+    (snippet: SearchResult) => {
+      if (snippet.is_encrypted) {
+        setPasswordAction('autotypeEnter');
+        setPasswordSnippet(snippet);
+        setShowPassword(true);
+      } else {
+        autotypeSnippetThenEnter(snippet.id, '')
+          .then(() => {
+            addToast(t('autotypeSuccess'), 'success');
+            hideWindow();
+          })
+          .catch((err: unknown) => {
+            if (isMultiLine(ipcErrorToString(err))) {
+              addToast(t('autotypeEnterMultiLine'), 'info', ADVICE_TOAST_MS);
+            } else {
+              showActionError(err, tf.snippetAutotypeEnterFailed);
+            }
+          });
       }
     },
     [t, tf, addToast, hideWindow, setPasswordSnippet, setShowPassword, showActionError],
@@ -315,6 +348,7 @@ function AppInner(): React.ReactElement {
         onActiveIndexChange={setActiveIndex}
         onActivate={handleActivate}
         onAutotype={handleAutotype}
+        onAutotypeEnter={handleAutotypeEnter}
         sortLabel={query ? undefined : `\u2195 ${tf[getSortLabelKey(sortMode, sortDirection) as keyof typeof tf] as string}`}
         listFocused={listFocused}
         onListFocusChange={setListFocused}
@@ -367,13 +401,13 @@ function AppInner(): React.ReactElement {
           isOpen={showPassword}
           onClose={() => {
             setShowPassword(false);
-            setAutotypeMode(false); // RC-3: reset autotype mode on modal close
+            setPasswordAction('copy'); // RC-3: reset the action on modal close
           }}
           snippetId={passwordSnippet.id}
           snippetTitle={passwordSnippet.title}
-          action={autotypeMode ? 'autotype' : 'copy'}
+          action={passwordAction}
           onSuccess={() => {
-            addToast(t(autotypeMode ? 'autotypeSuccess' : 'copySuccess'), 'success');
+            addToast(t(passwordAction === 'copy' ? 'copySuccess' : 'autotypeSuccess'), 'success');
             hideWindow();
           }}
         />

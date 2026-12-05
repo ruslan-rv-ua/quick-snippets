@@ -41,6 +41,8 @@
     - Only the part of nvda.log written during this run is read.
     - While the app is hidden, focus stays in a small test window owned by this
       script, so NVDA does not describe your other programs into the report.
+      Ctrl+Shift+Enter (TASK-62) types or pastes a snippet there and then presses Enter: the
+      window records each Enter with what its field held at that moment, and drops it.
     - Autostart: every copy of QuickSnippets uses the same name, QuickSnippets, for its
       autostart entry and for the on/off mark Task Manager keeps for it. Both values are
       recorded before the run and put back exactly afterwards, and the report shows them.
@@ -188,6 +190,12 @@ $UI = @{
     AutotypeMethodPaste = 'Вставляти через буфер обміну'
     AutotypeMethodHint = 'Вставка миттєва й зберігає текст точно таким, як він є'
     AutotypeMethodHintEncrypted = 'Зашифровані сніпети вставляються, лише поки їх копіювання дозволено'
+    # The button of the password dialog after Ctrl+Shift+Enter (autotypeEnter, TASK-62).
+    AutotypeEnter     = 'Надрукувати й натиснути Enter'
+    # The notice after Ctrl+Shift+Enter on a snippet of more than one line (autotypeEnterMultiLine),
+    # in two parts, in case NVDA says them apart.
+    MultiLineStart    = 'Цей сніпет має кілька рядків'
+    MultiLineTypes    = 'Shift+Enter надрукує його без натискання Enter'
     AutotypeDelay     = 'Затримка між символами'
     AutotypeDelayHint = 'Для друку по символу. 0 — найшвидше; якщо символи губляться, спробуйте 10–50'
     Cancel            = 'Скасувати'
@@ -223,6 +231,7 @@ $HelpActions = @(
     'Перейти до першого / останнього сніпета'
     'Скопіювати вибраний сніпет у буфер обміну; зашифрований — лише якщо його копіювання дозволено в налаштуваннях'
     'Надрукувати вибраний сніпет в активній програмі (автодрук): по символу або вставкою, якщо її вибрано в налаштуваннях'
+    'Надрукувати вибраний сніпет в активній програмі й потім натиснути там Enter (у програмах для спілкування це надсилає повідомлення); лише однорядкові сніпети'
     'Створити новий сніпет'
     'Редагувати вибраний сніпет'
     'Видалити вибраний сніпет'
@@ -278,7 +287,8 @@ $Data = @{
     SecretTitle   = 'smoke зашифрований'
     SecretText    = 'Секретний текст 456'
     TempTitle     = 'smoke тимчасовий'
-    TempText      = 'Тимчасовий текст 789'
+    # Two lines: Ctrl+Shift+Enter refuses it (TASK-62).
+    TempText      = "Тимчасовий текст 789`r`nдругий рядок"
     Password      = 'smoke-pass-42'
     WrongPassword = 'wrong-pass'
     Sentinel      = 'quick-snippets smoke: clipboard not changed'
@@ -938,8 +948,12 @@ function Get-OldBrowserState {
 # It is the window the app returns focus to whenever it hides, so NVDA describes it
 # instead of your own programs, and it is the target for the autotype check.
 # It runs on its own STA thread in this process: no extra console window.
+# Every Enter that reaches its field goes to Enters (Ctrl+Shift+Enter, TASK-62): Text, what the field
+# held at that moment, and Clip, the clipboard's sequence number then. ClipNumber reads it there: a
+# .NET delegate, as a script block of this thread cannot run on that one.
 function Start-Target {
-    $script:TargetSync = [hashtable]::Synchronized(@{ Text = ''; Handle = [IntPtr]::Zero; Title = $TargetTitle })
+    $clipNumber = [Delegate]::CreateDelegate([Func[uint32]], [QsSmokeNative].GetMethod('GetClipboardSequenceNumber'))
+    $script:TargetSync = [hashtable]::Synchronized(@{ Text = ''; Handle = [IntPtr]::Zero; Title = $TargetTitle; Enters = @(); ClipNumber = $clipNumber })
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
     $rs.ThreadOptions = 'ReuseThread'
@@ -958,6 +972,13 @@ function Start-Target {
             $t.Dock = 'Top'
             $t.AccessibleName = 'Smoke target'
             $t.Add_TextChanged({ $sync.Text = $t.Text })
+            # A one-line field only beeps at Enter: record it and drop its character.
+            $t.Add_KeyDown({
+                    param($s, $e)
+                    if ($e.KeyCode -ne [System.Windows.Forms.Keys]::Enter) { return }
+                    $sync.Enters = @($sync.Enters) + @([pscustomobject]@{ Text = $t.Text; Clip = $sync.ClipNumber.Invoke() })
+                    $e.SuppressKeyPress = $true
+                })
             $f.Controls.Add($t)
             $f.Add_Shown({ $sync.Handle = $f.Handle; $f.Activate(); $t.Focus() })
             [void]$f.ShowDialog()
@@ -997,6 +1018,28 @@ function Get-TargetText {
 function Clear-TargetText {
     Send-Keys 'End', 'Shift+Home', 'Delete'
     $null = Wait-Until 'тестове поле порожнє' { (Get-TargetText) -eq '' } 3
+}
+
+# The Enters the home window has recorded since Clear-TargetEnters (see Start-Target).
+function Get-TargetEnters {
+    if (-not $script:TargetSync) { return @() }
+    return @($script:TargetSync.Enters)
+}
+
+function Clear-TargetEnters {
+    if ($script:TargetSync) { $script:TargetSync.Enters = @() }
+}
+
+# After Ctrl+Shift+Enter (TASK-62): an Enter reached the home window with the whole snippet in its
+# field, and no second one follows. Returns that Enter.
+function Assert-OneEnterAfter([string]$Text) {
+    try { $enter = Wait-Until 'Enter у тестовому вікні' { @(Get-TargetEnters)[0] } 5 }
+    catch { throw "Enter у тестове вікно не прийшов; у тестовому полі «$(Get-TargetText)»" }
+    if ($enter.Text -ne $Text) { throw "Enter прийшов, коли в тестовому полі було «$($enter.Text)»" }
+    Start-Sleep -Milliseconds 500
+    $count = @(Get-TargetEnters).Count
+    if ($count -ne 1) { throw "у тестове вікно прийшло Enter: $count" }
+    return $enter
 }
 
 function Stop-Target {
@@ -1583,6 +1626,21 @@ try {
         }
     } -Forbid (@($UI.Saved) + $FocusNoise)
 
+    # Up to TASK-62 Ctrl+Enter and Alt+Enter copied the selected snippet, as Enter does. Now they do
+    # nothing, so that a slip next to Ctrl+Shift+Enter, which types and presses Enter, does no harm.
+    Invoke-Step 'Ctrl+Enter і Alt+Enter у головному вікні нічого не роблять: буфер обміну без змін, вікно лишається' {
+        Set-ClipText $Data.Sentinel
+        $clip = [QsSmokeNative]::GetClipboardSequenceNumber()
+        foreach ($keys in 'Ctrl+Enter', 'Alt+Enter') {
+            Send-Keys $keys
+            # Time enough for a copy and the hide after it, if the keys still copied.
+            Start-Sleep -Milliseconds 600
+            if ([QsSmokeNative]::GetClipboardSequenceNumber() -ne $clip) { throw "$keys змінила буфер обміну" }
+            if (-not (Test-AppReady)) { throw "після $keys вікно сховалося або фокус пішов з нього" }
+            if (-not (Test-HasFocus (& $plainItem))) { throw "після $keys фокус пішов зі сніпета" }
+        }
+    } -Forbid (@($UI.Copied, $UI.EnterPassword) + $FocusNoise)
+
     # A plain snippet is copied as before TASK-58: without the marks of an encrypted one, so it
     # goes to clipboard history like any copy.
     Invoke-Step 'Enter копіює сніпет і ховає вікно; звичайний сніпет без позначок приватності' {
@@ -1605,6 +1663,19 @@ try {
         Wait-Until 'текст надруковано в тестовому вікні' { (Get-TargetText) -eq $Data.PlainEdited }
         if ([QsSmokeNative]::GetClipboardSequenceNumber() -ne $clip) { throw 'буфер обміну змінився: сніпет вставлено, а не надруковано' }
     }
+
+    # Ctrl+Shift+Enter (TASK-62) types the same way, then presses Enter in the window that took the
+    # text, once the text is in. The home window records each Enter and what its field held then.
+    Invoke-Step 'Ctrl+Shift+Enter друкує сніпет у тестове вікно й потім натискає там Enter, один раз; буфер обміну не змінено' {
+        Enter-Target
+        Clear-TargetText
+        Clear-TargetEnters
+        $clip = [QsSmokeNative]::GetClipboardSequenceNumber()
+        Show-App
+        Send-Keys 'Down', 'Ctrl+Shift+Enter'
+        $null = Assert-OneEnterAfter $Data.PlainEdited
+        if ([QsSmokeNative]::GetClipboardSequenceNumber() -ne $clip) { throw 'буфер обміну змінився: сніпет вставлено, а не надруковано' }
+    } -Forbid $UI.Copied
 
     # «Спосіб автодруку» (TASK-59), from the keyboard: the seventh Tab stop from «Тема». The settings
     # of the test copy have no «Дозволити копіювати зашифровані сніпети» either, as those of 0.3.8
@@ -1641,6 +1712,23 @@ try {
         Send-Keys 'Down', 'Shift+Enter'
         Wait-Until 'текст вставлено в тестовому вікні' { (Get-TargetText) -eq $Data.PlainEdited }
         Assert-ClipProbeBack $clip
+    }
+
+    # Ctrl+Shift+Enter with pasting (TASK-62): Enter once the field has taken the text, and the
+    # clipboard gets back what it held, as with Shift+Enter. The app presses Enter before it puts the
+    # clipboard back; the field handles that Enter a moment later, which may be after it.
+    Invoke-Step 'Вставка: Ctrl+Shift+Enter вставляє сніпет у тестове вікно й потім натискає там Enter, один раз; буфер обміну отримує назад свій вміст' {
+        Enter-Target
+        Clear-TargetText
+        Clear-TargetEnters
+        Set-ClipProbe
+        $clip = [QsSmokeNative]::GetClipboardSequenceNumber()
+        Show-App
+        Send-Keys 'Down', 'Ctrl+Shift+Enter'
+        $enter = Assert-OneEnterAfter $Data.PlainEdited
+        Assert-ClipProbeBack $clip
+        $script:StepInfo = if ($enter.Clip -eq [QsSmokeNative]::GetClipboardSequenceNumber()) { 'тестове вікно обробило Enter, коли буфер обміну вже отримав назад свій вміст' }
+                           else { 'тестове вікно обробило Enter, поки сніпет ще був у буфері обміну' }
     }
 
     Invoke-Step 'Вставка з порожнім буфером обміну: сніпет вставлено, буфер обміну знову порожній' {
@@ -1739,6 +1827,28 @@ try {
         if ([QsSmokeNative]::GetClipboardSequenceNumber() -ne $clip) { throw "буфер обміну змінився: $(Get-ClipFormats)" }
     } -Expect $UI.EnterPassword -Forbid $UI.WrongPassword, $UI.EncryptedCopyOffStart
 
+    # Ctrl+Shift+Enter on an encrypted snippet (TASK-62): the same password dialog, with a button of
+    # its own, then typing as above and Enter.
+    Invoke-Step 'Ctrl+Shift+Enter і пароль друкують зашифрований сніпет у тестове вікно й потім натискають там Enter; кнопка діалогу «Надрукувати й натиснути Enter»; буфер обміну без змін' {
+        Enter-Target
+        Clear-TargetText
+        Clear-TargetEnters
+        Show-App
+        Wait-Until 'вибрано зашифрований сніпет' { & $secretSelected }
+        Send-Keys 'Ctrl+Shift+Enter'
+        Wait-Until 'фокус у полі пароля' { Test-HasFocus (Find-Element (& $appWin) -Id 'pwd-input') }
+        if (-not (Find-Element (& $appWin) -Name $UI.AutotypeEnter -Type ([System.Windows.Automation.ControlType]::Button))) {
+            throw "у діалозі пароля немає кнопки «$($UI.AutotypeEnter)»"
+        }
+        Send-Text $Data.Password
+        # Send-Text pastes through the clipboard: put the test's format there for the check below.
+        Set-ClipProbe
+        $clip = [QsSmokeNative]::GetClipboardSequenceNumber()
+        Send-Keys 'Enter'
+        $null = Assert-OneEnterAfter $Data.SecretText
+        if ([QsSmokeNative]::GetClipboardSequenceNumber() -ne $clip) { throw "буфер обміну змінився: $(Get-ClipFormats)" }
+    } -Expect $UI.EnterPassword -Forbid $UI.WrongPassword, $UI.EncryptedCopyOffStart
+
     # Copying is turned on from the keyboard, as a user does: a toggle through UI Automation may
     # move the keyboard inside WebView2 for a moment, and NVDA would then say "application".
     Invoke-Step 'Ctrl+, і Tab до прапорця «Питати перед закриттям програми»' {
@@ -1827,6 +1937,23 @@ try {
         $clip = [QsSmokeNative]::GetClipboardSequenceNumber()
         Send-Keys 'Enter'
         Wait-Until 'текст вставлено в тестовому вікні' { (Get-TargetText) -eq $Data.SecretText }
+        Assert-ClipProbeBack $clip
+    } -Expect $UI.EnterPassword -Forbid $UI.WrongPassword, $UI.EncryptedCopyOffStart
+
+    Invoke-Step 'Копіювання дозволено: Ctrl+Shift+Enter і пароль вставляють зашифрований сніпет і потім натискають Enter, один раз; буфер обміну отримує назад свій вміст' {
+        Enter-Target
+        Clear-TargetText
+        Clear-TargetEnters
+        Show-App
+        Wait-Until 'вибрано зашифрований сніпет' { & $secretSelected }
+        Send-Keys 'Ctrl+Shift+Enter'
+        Wait-Until 'фокус у полі пароля' { Test-HasFocus (Find-Element (& $appWin) -Id 'pwd-input') }
+        Send-Text $Data.Password
+        # As in the step before: the test's format instead of the text Send-Text left there.
+        Set-ClipProbe
+        $clip = [QsSmokeNative]::GetClipboardSequenceNumber()
+        Send-Keys 'Enter'
+        $null = Assert-OneEnterAfter $Data.SecretText
         Assert-ClipProbeBack $clip
     } -Expect $UI.EnterPassword -Forbid $UI.WrongPassword, $UI.EncryptedCopyOffStart
 
@@ -2387,6 +2514,25 @@ try {
             -not (Find-Element (& $appWin) -Id 'create-title') -and (Test-HasFocus (& $plainItem))
         }
     } -ExpectCount @{ ($UI.Saved) = 1; ($Data.PlainTitle) = 1 } -ExpectAny $Role.List -Forbid (@($Role.Blank) + $FocusNoise)
+
+    # Ctrl+Shift+Enter is for one line only (TASK-62): on this snippet of two lines nothing is typed
+    # and no Enter pressed. A notice without a button, read once, says that Shift+Enter types it.
+    # The window stays, with NVDA on the snippet.
+    Invoke-Step 'Ctrl+Shift+Enter на сніпеті з двох рядків: нічого не надруковано, NVDA один раз читає повідомлення, вікно лишається' {
+        & $selectSnippet $Data.TempTitle
+        $text = Get-TargetText
+        Clear-TargetEnters
+        $clip = [QsSmokeNative]::GetClipboardSequenceNumber()
+        Send-Keys 'Ctrl+Shift+Enter'
+        Wait-Until 'повідомлення про кілька рядків' { Find-TextLike "$($UI.MultiLineStart)*" }
+        # Time enough for the window to hide and the typing to start, if the snippet were typed.
+        Start-Sleep -Milliseconds 500
+        $script:StepInfo = "повідомлення: $((Find-TextLike "$($UI.MultiLineStart)*").Current.Name)"
+        if (-not (Test-AppReady)) { throw 'вікно сховалося або фокус пішов з нього' }
+        if (-not (Test-HasFocus (& $tempItem))) { throw 'фокус пішов зі сніпета' }
+        if ((Get-TargetText) -ne $text -or @(Get-TargetEnters).Count) { throw 'у тестове вікно щось надруковано' }
+        if ([QsSmokeNative]::GetClipboardSequenceNumber() -ne $clip) { throw 'буфер обміну змінився' }
+    } -ExpectCount @{ ($UI.MultiLineStart) = 1 } -Expect $UI.MultiLineTypes -Forbid (@($UI.EnterPassword) + $FocusNoise)
 
     Invoke-Step 'Delete питає підтвердження видалення нового сніпета' {
         & $selectSnippet $Data.TempTitle

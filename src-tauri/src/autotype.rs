@@ -8,22 +8,80 @@
 // screen reader interference).
 //
 // Control characters (\n, \r, \t) are sent as virtual key presses.
-// This module is Windows-only.
+//
+// Ctrl+Shift+Enter (TASK-62) types a snippet and then presses Enter the same way: posted to the
+// window that got the characters, or with SendInput after a SendInput fallback. The helpers it
+// needs to make sure of the target first (released modifier keys, the window with the keyboard)
+// are here too; the paste of auto-type (paste.rs) uses them as well.
+// The Windows part is in `win`.
+
+use std::time::Duration;
+
+/// The longest auto-type waits for Shift, Ctrl, Alt and the Windows keys to be released: before
+/// a paste (TASK-59), and before the typing and before the Enter of Ctrl+Shift+Enter (TASK-62).
+pub const KEYS_RELEASE_LIMIT: Duration = Duration::from_secs(2);
+
+/// The pause between the last typed character and the Enter of Ctrl+Shift+Enter (TASK-62). The
+/// Enter is posted to the same window as the characters, so the window's message queue keeps the
+/// order anyway; the pause is for programs that take their text a moment after the input, such
+/// as some web chats, and for the key-up messages of the modifier keys, which a program handles
+/// after messages posted to it. TASK-51 suggested about 200 ms (KeePassXC waits 25 ms between
+/// keys and 500 ms before it starts).
+pub const ENTER_PAUSE: Duration = Duration::from_millis(200);
+
+/// The failures of the Enter of Ctrl+Shift+Enter after the window has hidden (TASK-62), where
+/// the Windows error sound tells the user. `KEYS_HELD` and `TARGET_CHANGED` in src/utils/errors.ts
+/// are the same texts: change them together.
+///
+/// Shift, Ctrl, Alt or a Windows key was still down `KEYS_RELEASE_LIMIT` after the window hid
+/// (nothing typed) or after the text (no Enter).
+pub const KEYS_HELD: &str = "Shift, Ctrl, Alt or the Windows key stayed down";
+/// The keyboard was no longer in the window and field the text went to: no Enter.
+pub const TARGET_CHANGED: &str = "The keyboard moved to another window or field before Enter";
+
+/// Where typed characters went; the Enter of Ctrl+Shift+Enter goes the same way (TASK-62).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TypedInto {
+    /// Posted as messages to this window.
+    Window(isize),
+    /// Sent with SendInput to whatever had the keyboard (the fallback).
+    Input,
+}
+
+/// The window that has the keyboard: the foreground window, and the window with the keyboard
+/// focus in its thread (0 when Windows names none). Ctrl+Shift+Enter notes it right before it
+/// types or pastes, and presses Enter only while it is still the same (TASK-62).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyboardTarget {
+    pub foreground: isize,
+    pub focus: isize,
+}
+
+impl KeyboardTarget {
+    /// Whether the keyboard is still where it was at `start`. Without a foreground window it never
+    /// is: nobody can tell where the text went.
+    pub fn is_still(&self, start: &KeyboardTarget) -> bool {
+        self.foreground != 0 && self == start
+    }
+}
 
 #[cfg(target_os = "windows")]
 pub mod win {
+    use super::{KeyboardTarget, TypedInto};
     use std::io;
     use std::mem::size_of;
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetFocus, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-        KEYEVENTF_UNICODE, VK_RETURN, VK_TAB,
+        GetAsyncKeyState, GetFocus, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+        KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VK_CONTROL, VK_LWIN, VK_MENU, VK_RETURN, VK_RWIN,
+        VK_SHIFT, VK_TAB,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId, PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP,
+        GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, PostMessageW,
+        GUITHREADINFO, WM_CHAR, WM_KEYDOWN, WM_KEYUP,
     };
 
     /// Delay between keydown and keyup for a single key press (SendInput fallback).
@@ -31,6 +89,12 @@ pub mod win {
 
     /// Delay between characters for screen reader (NVDA/JAWS) compatibility.
     const INTER_CHAR_DELAY_MS: u64 = 50;
+
+    /// How often a wait for released modifier keys looks at them.
+    const MODIFIER_POLL: Duration = Duration::from_millis(10);
+
+    /// Scan code of the main Enter key.
+    const ENTER_SCAN_CODE: u32 = 0x1C;
 
     /// Type of key event — used in test output to distinguish Unicode vs VK events.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,16 +321,75 @@ pub mod win {
     ///
     /// Fallback: if the focused window cannot be determined, uses `SendInput`
     /// with `KEYEVENTF_UNICODE` (layout-independent but hook-visible).
-    pub fn send_unicode_text(text: &str, char_delay_ms: u64) -> Result<(), String> {
+    ///
+    /// Returns where the characters went, for the Enter of Ctrl+Shift+Enter (`press_enter`).
+    pub fn send_unicode_text(text: &str, char_delay_ms: u64) -> Result<TypedInto, String> {
         // Primary: PostMessage (bypasses screen reader hooks)
         match get_focused_window() {
             Ok(target) if target != 0 => {
-                return send_text_via_messages(target, text, char_delay_ms);
+                send_text_via_messages(target, text, char_delay_ms)?;
+                return Ok(TypedInto::Window(target));
             }
             _ => {}
         }
         // Fallback: SendInput
-        send_text_via_sendinput(text, char_delay_ms)
+        send_text_via_sendinput(text, char_delay_ms)?;
+        Ok(TypedInto::Input)
+    }
+
+    /// Presses Enter the way `send_unicode_text` typed (TASK-62): posted to the same window, after
+    /// the characters in its message queue, or with SendInput after the SendInput fallback.
+    pub fn press_enter(into: TypedInto) -> Result<(), String> {
+        match into {
+            TypedInto::Window(window) => post_vk_key(window, VK_RETURN, ENTER_SCAN_CODE),
+            TypedInto::Input => {
+                send_vk_key_input(VK_RETURN, Duration::from_millis(KEY_PRESS_DELAY_MS))
+            }
+        }
+    }
+
+    /// Whether Shift, Ctrl, Alt or a Windows key is down now.
+    pub fn modifier_down() -> bool {
+        [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .any(|key| unsafe { GetAsyncKeyState(i32::from(key)) } < 0)
+    }
+
+    /// Waits until Shift, Ctrl, Alt and the Windows keys are up, at most `limit`; `false` if one
+    /// is still down then. For a thread that owns no window: it only sleeps between the looks.
+    pub fn wait_for_released_modifiers(limit: Duration) -> bool {
+        let end = Instant::now() + limit;
+        loop {
+            if !modifier_down() {
+                return true;
+            }
+            if Instant::now() >= end {
+                return false;
+            }
+            thread::sleep(MODIFIER_POLL);
+        }
+    }
+
+    /// The window with the keyboard focus in the thread `thread`. Read with GetGUIThreadInfo, which
+    /// changes nothing in either thread.
+    pub fn focus_of(thread: u32) -> Option<isize> {
+        let mut info: GUITHREADINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = size_of::<GUITHREADINFO>() as u32;
+        let known = thread != 0 && unsafe { GetGUIThreadInfo(thread, &mut info) } != 0;
+        (known && info.hwndFocus != 0).then_some(info.hwndFocus)
+    }
+
+    /// The foreground window and its focus window now (TASK-62).
+    pub fn keyboard_target() -> KeyboardTarget {
+        let foreground = unsafe { GetForegroundWindow() };
+        if foreground == 0 {
+            return KeyboardTarget::default();
+        }
+        let thread = unsafe { GetWindowThreadProcessId(foreground, std::ptr::null_mut()) };
+        KeyboardTarget {
+            foreground,
+            focus: focus_of(thread).unwrap_or(0),
+        }
     }
 
     /// Plays the Windows error sound (the sound scheme's "Critical Stop") and returns at once.
