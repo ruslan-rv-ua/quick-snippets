@@ -14,6 +14,10 @@ import {
   isWrongPassword,
   parseContentTooLong,
   parseTitleLength,
+  PASTE_NO_ANSWER,
+  PASTE_NOT_READ,
+  PASTE_NOT_RESTORED,
+  PASTE_TARGET_ELEVATED,
   SNIPPET_DAMAGED,
   WRONG_PASSWORD,
 } from '../errors';
@@ -204,6 +208,59 @@ describe('copying encrypted snippets turned off', () => {
       // Said in words: screen readers skip a bare comma.
       expect(notice).not.toContain('+,');
     }
+  });
+});
+
+// TASK-59: the failures of a paste, the fixed texts of src-tauri/src/paste.rs.
+describe('failures of a paste', () => {
+  it('knows the exact texts of the backend', () => {
+    expect(PASTE_TARGET_ELEVATED).toBe(
+      'The program runs as administrator and takes no keys from QuickSnippets',
+    );
+    expect(PASTE_NOT_READ).toBe('The program did not take the pasted text');
+    expect(PASTE_NOT_RESTORED).toBe('The clipboard could not be put back after the paste');
+    expect(PASTE_NO_ANSWER).toBe('The paste did not finish');
+  });
+
+  it('gives the reason in words of the app, in every language, for as long as any toast', () => {
+    const reasons = {
+      en: [
+        'Could not type the snippet. Reason: the program runs as administrator, so Windows does not let QuickSnippets press keys in it.',
+        'Could not type the snippet. Reason: the program did not take the pasted text within 2 seconds.',
+        'Could not type the snippet. Reason: what the clipboard held before could not be put back after the paste.',
+        'Could not type the snippet. Reason: the paste did not finish in time.',
+      ],
+      uk: [
+        'Не вдалося надрукувати сніпет. Причина: програма працює від імені адміністратора, тож Windows не дає QuickSnippets натискати в ній клавіші.',
+        'Не вдалося надрукувати сніпет. Причина: програма не взяла вставлений текст за 2 секунди.',
+        'Не вдалося надрукувати сніпет. Причина: після вставки не вдалося повернути в буфер обміну те, що в ньому було.',
+        'Не вдалося надрукувати сніпет. Причина: вставка не завершилася вчасно.',
+      ],
+      de: [
+        'Das Snippet ließ sich nicht automatisch tippen. Grund: Das Programm läuft als Administrator, daher lässt Windows QuickSnippets darin keine Tasten drücken.',
+        'Das Snippet ließ sich nicht automatisch tippen. Grund: Das Programm hat den eingefügten Text nicht innerhalb von 2 Sekunden übernommen.',
+        'Das Snippet ließ sich nicht automatisch tippen. Grund: Der vorherige Inhalt der Zwischenablage ließ sich nach dem Einfügen nicht wiederherstellen.',
+        'Das Snippet ließ sich nicht automatisch tippen. Grund: Das Einfügen wurde nicht rechtzeitig fertig.',
+      ],
+    };
+    const failures = [PASTE_TARGET_ELEVATED, PASTE_NOT_READ, PASTE_NOT_RESTORED, PASTE_NO_ANSWER];
+    for (const lang of ['en', 'uk', 'de'] as const) {
+      const tf = translations[lang];
+      expect(failures.map((f) => failureMessage(tf.snippetAutotypeFailed, f, tf))).toEqual(reasons[lang]);
+      for (const failure of failures) {
+        expect(failureToast(tf.snippetAutotypeFailed, failure, tf).duration).toBeUndefined();
+      }
+    }
+  });
+
+  it('keeps any other text of the backend as it is, a paste error of Ctrl+V too', () => {
+    const tf = translations.en;
+    expect(
+      failureMessage(tf.snippetAutotypeFailed, 'Ctrl+V could not be pressed (0 of 4 key events sent): Access is denied. (os error 5)', tf),
+    ).toBe('Could not type the snippet. Reason: Ctrl+V could not be pressed (0 of 4 key events sent): Access is denied. (os error 5).');
+    expect(failureMessage(tf.snippetAutotypeFailed, `${PASTE_NOT_READ}.`, tf)).toBe(
+      'Could not type the snippet. Reason: The program did not take the pasted text.',
+    );
   });
 });
 

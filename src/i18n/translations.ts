@@ -101,6 +101,16 @@ export interface TranslationMap {
    */
   encryptedCopyOffReason: string;
   /**
+   * The reasons when a paste of auto-type failed after the window had hidden (the backend's
+   * TARGET_ELEVATED, NOT_READ, NOT_RESTORED and NO_ANSWER in src-tauri/src/paste.rs), ended as
+   * sentences. The Windows error sound has told the user already. `pasteNotRead` names the wait
+   * of `Limits::APP.read` there, 2 seconds: change them together.
+   */
+  pasteTargetElevated: string;
+  pasteNotRead: string;
+  pasteNotRestored: string;
+  pasteNoAnswer: string;
+  /**
    * Above the list when damage of the database cut it short. Replaces "no snippets yet" and
    * "no results", which would not be true.
    */
@@ -130,6 +140,7 @@ export interface TranslationMap {
   confirmOnCloseLabel: string;
   allowEncryptedCopyLabel: string;
   clearClipboardLabel: string;
+  autotypeMethodLabel: string;
   autotypeDelayLabel: string;
   /** Hints shown under a setting and read after it by screen readers. */
   autostartHint: string;
@@ -138,7 +149,13 @@ export interface TranslationMap {
   allowEncryptedCopyHint: string;
   /** Also says that the clearing applies only while copying encrypted snippets is allowed. */
   clearClipboardHint: string;
+  /** Also says that encrypted snippets are pasted only while copying them is allowed. */
+  autotypeMethodHint: string;
+  /** Also says that the delay is for typing character by character. */
   autotypeDelayHint: string;
+  /** The choices of "Auto-type method" (TASK-59). */
+  autotypeMethodType: string;
+  autotypeMethodPaste: string;
   /** The choices of "Clear the clipboard after copying an encrypted snippet". */
   clearClipboardNever: string;
   clearClipboardAfter30s: string;
@@ -254,6 +271,11 @@ const en: TranslationMap = {
     'Restart QuickSnippets: at start-up it checks the database and offers to save the snippets that can still be read.',
   snippetDamaged: 'this snippet is damaged and cannot be read.',
   encryptedCopyOffReason: 'copying encrypted snippets is turned off in the settings.',
+  pasteTargetElevated:
+    'the program runs as administrator, so Windows does not let QuickSnippets press keys in it.',
+  pasteNotRead: 'the program did not take the pasted text within 2 seconds.',
+  pasteNotRestored: 'what the clipboard held before could not be put back after the paste.',
+  pasteNoAnswer: 'the paste did not finish in time.',
   listDamaged:
     'Not all snippets are shown: the snippet database is damaged. Restart QuickSnippets: at start-up it checks the database and offers to save the snippets that can still be read.',
   snippetAutotypeFailed: (reason) => `Could not type the snippet. Reason: ${reason}`,
@@ -281,15 +303,20 @@ const en: TranslationMap = {
   confirmOnCloseLabel: 'Ask before closing the app',
   allowEncryptedCopyLabel: 'Allow copying encrypted snippets',
   clearClipboardLabel: 'Clear the clipboard after copying an encrypted snippet',
+  autotypeMethodLabel: 'Auto-type method',
   autotypeDelayLabel: 'Delay between characters, ms',
   autostartHint: 'Takes effect the next time you sign in to Windows.',
   startInTrayHint: 'Takes effect at the next start. Open the window with Ctrl+Alt+Space.',
   confirmOnCloseHint: "Applies to Alt+F4 and the window's close button.",
   allowEncryptedCopyHint:
-    'With this on, Enter copies the decrypted text to the clipboard, where other programs can read it until it is cleared. Shift+Enter types encrypted snippets without the clipboard.',
+    'With this on, Enter copies the decrypted text to the clipboard, where other programs can read it until it is cleared. While it is off, Shift+Enter types encrypted snippets without the clipboard, whatever the auto-type method.',
   clearClipboardHint:
     'Applies to encrypted snippets copied with Enter, so only while copying them is allowed. Anything you copy in the meantime is left alone.',
-  autotypeDelayHint: '0 is the fastest. If characters go missing, try 10–50.',
+  autotypeMethodHint:
+    'Pasting is instant and keeps the text exactly as it is; the clipboard then gets back what it held. Encrypted snippets are pasted only while copying them is allowed (Clipboard group), otherwise typed.',
+  autotypeDelayHint: 'For typing character by character. 0 is the fastest; if characters go missing, try 10–50.',
+  autotypeMethodType: 'Type character by character',
+  autotypeMethodPaste: 'Paste through the clipboard',
   clearClipboardNever: 'Never',
   clearClipboardAfter30s: 'After 30 seconds',
   clearClipboardAfter1m: 'After 1 minute',
@@ -320,7 +347,7 @@ const en: TranslationMap = {
       { keys: 'Arrow Up / Down', action: 'Move the selection in the snippet list' },
       { keys: 'Home / End', action: 'Jump to the first / last snippet' },
       { keys: 'Enter', action: 'Copy the selected snippet to the clipboard; an encrypted one only if copying it is allowed in Settings' },
-      { keys: 'Shift+Enter', action: 'Auto-type the selected snippet into the active application' },
+      { keys: 'Shift+Enter', action: 'Auto-type the selected snippet into the active application: typed, or pasted if chosen in Settings' },
       { keys: 'Ctrl+N or Insert', action: 'Create a new snippet' },
       { keys: 'Ctrl+E', action: 'Edit the selected snippet' },
       { keys: 'Ctrl+D or Delete', action: 'Delete the selected snippet; Delete does this only when no text follows the cursor in the search box' },
@@ -429,6 +456,11 @@ const uk: TranslationMap = {
     'Перезапустіть QuickSnippets: під час запуску програма перевірить базу й запропонує зберегти сніпети, які ще вдається прочитати.',
   snippetDamaged: 'цей сніпет пошкоджений, його не вдається прочитати.',
   encryptedCopyOffReason: 'копіювання зашифрованих сніпетів вимкнено в налаштуваннях.',
+  pasteTargetElevated:
+    'програма працює від імені адміністратора, тож Windows не дає QuickSnippets натискати в ній клавіші.',
+  pasteNotRead: 'програма не взяла вставлений текст за 2 секунди.',
+  pasteNotRestored: 'після вставки не вдалося повернути в буфер обміну те, що в ньому було.',
+  pasteNoAnswer: 'вставка не завершилася вчасно.',
   listDamaged:
     'Показано не всі сніпети: база сніпетів пошкоджена. Перезапустіть QuickSnippets: під час запуску програма перевірить базу й запропонує зберегти сніпети, які ще вдається прочитати.',
   snippetAutotypeFailed: (reason) => `Не вдалося надрукувати сніпет. Причина: ${reason}`,
@@ -456,15 +488,20 @@ const uk: TranslationMap = {
   confirmOnCloseLabel: 'Питати перед закриттям програми',
   allowEncryptedCopyLabel: 'Дозволити копіювати зашифровані сніпети',
   clearClipboardLabel: 'Очищати буфер обміну після копіювання зашифрованого сніпета',
+  autotypeMethodLabel: 'Спосіб автодруку',
   autotypeDelayLabel: 'Затримка між символами, мс',
   autostartHint: 'Діє з наступного входу в Windows.',
   startInTrayHint: 'Діє з наступного запуску. Вікно відкривається клавішами Ctrl+Alt+Space.',
   confirmOnCloseHint: 'Стосується Alt+F4 і кнопки закриття вікна.',
   allowEncryptedCopyHint:
-    'Якщо позначено, Enter копіює розшифрований текст у буфер обміну, де його можуть прочитати інші програми, доки буфер не очищено. Shift+Enter друкує зашифровані сніпети без буфера обміну.',
+    'Якщо позначено, Enter копіює розшифрований текст у буфер обміну, де його можуть прочитати інші програми, доки буфер не очищено. Інакше Shift+Enter друкує зашифровані сніпети без буфера обміну, хоч який спосіб автодруку вибрано.',
   clearClipboardHint:
     'Стосується зашифрованих сніпетів, скопійованих клавішею Enter, тож діє лише тоді, коли їх копіювання дозволено. Те, що ви скопіюєте тим часом, лишиться.',
-  autotypeDelayHint: '0 — найшвидше. Якщо символи губляться, спробуйте 10–50.',
+  autotypeMethodHint:
+    'Вставка миттєва й зберігає текст точно таким, як він є; потім буфер обміну отримує назад те, що в ньому було. Зашифровані сніпети вставляються, лише поки їх копіювання дозволено (група «Буфер обміну»), інакше друкуються.',
+  autotypeDelayHint: 'Для друку по символу. 0 — найшвидше; якщо символи губляться, спробуйте 10–50.',
+  autotypeMethodType: 'Друкувати по символу',
+  autotypeMethodPaste: 'Вставляти через буфер обміну',
   clearClipboardNever: 'Ніколи',
   clearClipboardAfter30s: 'Через 30 секунд',
   clearClipboardAfter1m: 'Через 1 хвилину',
@@ -495,7 +532,7 @@ const uk: TranslationMap = {
       { keys: 'Стрілка Вгору / Вниз', action: 'Рухатися списком сніпетів' },
       { keys: 'Home / End', action: 'Перейти до першого / останнього сніпета' },
       { keys: 'Enter', action: 'Скопіювати вибраний сніпет у буфер обміну; зашифрований — лише якщо його копіювання дозволено в налаштуваннях' },
-      { keys: 'Shift+Enter', action: 'Надрукувати вибраний сніпет в активній програмі (автодрук)' },
+      { keys: 'Shift+Enter', action: 'Надрукувати вибраний сніпет в активній програмі (автодрук): по символу або вставкою, якщо її вибрано в налаштуваннях' },
       { keys: 'Ctrl+N або Insert', action: 'Створити новий сніпет' },
       { keys: 'Ctrl+E', action: 'Редагувати вибраний сніпет' },
       { keys: 'Ctrl+D або Delete', action: 'Видалити вибраний сніпет; Delete робить це, лише коли в полі пошуку після курсора немає тексту' },
@@ -599,6 +636,12 @@ const de: TranslationMap = {
     'Starten Sie QuickSnippets neu: Beim Start prüft es die Datenbank und bietet an, die noch lesbaren Snippets zu sichern.',
   snippetDamaged: 'Dieses Snippet ist beschädigt und kann nicht gelesen werden.',
   encryptedCopyOffReason: 'Das Kopieren verschlüsselter Snippets ist in den Einstellungen ausgeschaltet.',
+  pasteTargetElevated:
+    'Das Programm läuft als Administrator, daher lässt Windows QuickSnippets darin keine Tasten drücken.',
+  pasteNotRead: 'Das Programm hat den eingefügten Text nicht innerhalb von 2 Sekunden übernommen.',
+  pasteNotRestored:
+    'Der vorherige Inhalt der Zwischenablage ließ sich nach dem Einfügen nicht wiederherstellen.',
+  pasteNoAnswer: 'Das Einfügen wurde nicht rechtzeitig fertig.',
   listDamaged:
     'Nicht alle Snippets werden angezeigt: Die Snippet-Datenbank ist beschädigt. Starten Sie QuickSnippets neu: Beim Start prüft es die Datenbank und bietet an, die noch lesbaren Snippets zu sichern.',
   snippetAutotypeFailed: (reason) => `Das Snippet ließ sich nicht automatisch tippen. Grund: ${reason}`,
@@ -626,15 +669,20 @@ const de: TranslationMap = {
   confirmOnCloseLabel: 'Vor dem Beenden nachfragen',
   allowEncryptedCopyLabel: 'Kopieren verschlüsselter Snippets erlauben',
   clearClipboardLabel: 'Zwischenablage nach dem Kopieren eines verschlüsselten Snippets leeren',
+  autotypeMethodLabel: 'Methode für automatisches Tippen',
   autotypeDelayLabel: 'Verzögerung zwischen Zeichen, ms',
   autostartHint: 'Gilt ab der nächsten Anmeldung bei Windows.',
   startInTrayHint: 'Gilt ab dem nächsten Start. Das Fenster öffnet sich mit Strg+Alt+Space.',
   confirmOnCloseHint: 'Gilt für Alt+F4 und die Schließen-Schaltfläche des Fensters.',
   allowEncryptedCopyHint:
-    'Ist dies eingeschaltet, kopiert Enter den entschlüsselten Text in die Zwischenablage, wo andere Programme ihn lesen können, bis sie geleert wird. Umschalt+Enter tippt verschlüsselte Snippets ohne Zwischenablage.',
+    'Ist dies eingeschaltet, kopiert Enter den entschlüsselten Text in die Zwischenablage, wo andere Programme ihn lesen können, bis sie geleert wird. Solange es aus ist, tippt Umschalt+Enter verschlüsselte Snippets ohne Zwischenablage, egal welche Methode für automatisches Tippen gewählt ist.',
   clearClipboardHint:
     'Gilt für verschlüsselte Snippets, die mit Enter kopiert wurden, also nur, wenn ihr Kopieren erlaubt ist. Was Sie zwischendurch kopieren, bleibt erhalten.',
-  autotypeDelayHint: '0 ist am schnellsten. Wenn Zeichen fehlen, 10–50 versuchen.',
+  autotypeMethodHint:
+    'Einfügen geht sofort und lässt den Text genau so, wie er ist; danach bekommt die Zwischenablage ihren vorherigen Inhalt zurück. Verschlüsselte Snippets werden nur eingefügt, solange ihr Kopieren erlaubt ist (Gruppe „Zwischenablage“), sonst getippt.',
+  autotypeDelayHint: 'Für das Tippen Zeichen für Zeichen. 0 ist am schnellsten; wenn Zeichen fehlen, 10–50 versuchen.',
+  autotypeMethodType: 'Zeichen für Zeichen tippen',
+  autotypeMethodPaste: 'Über die Zwischenablage einfügen',
   clearClipboardNever: 'Nie',
   clearClipboardAfter30s: 'Nach 30 Sekunden',
   clearClipboardAfter1m: 'Nach 1 Minute',
@@ -665,7 +713,7 @@ const de: TranslationMap = {
       { keys: 'Pfeil hoch / runter', action: 'Auswahl in der Schnipsel-Liste bewegen' },
       { keys: 'Pos1 / Ende', action: 'Zum ersten / letzten Schnipsel springen' },
       { keys: 'Enter', action: 'Ausgewählten Schnipsel in die Zwischenablage kopieren; einen verschlüsselten nur, wenn sein Kopieren in den Einstellungen erlaubt ist' },
-      { keys: 'Umschalt+Enter', action: 'Ausgewählten Schnipsel automatisch in die aktive Anwendung tippen' },
+      { keys: 'Umschalt+Enter', action: 'Ausgewählten Schnipsel automatisch in die aktive Anwendung tippen, oder einfügen, wenn das in den Einstellungen gewählt ist' },
       { keys: 'Strg+N oder Einfügen', action: 'Neuen Schnipsel erstellen' },
       { keys: 'Strg+E', action: 'Ausgewählten Schnipsel bearbeiten' },
       { keys: 'Strg+D oder Entf', action: 'Ausgewählten Schnipsel löschen; Entf tut das nur, wenn im Suchfeld kein Text nach dem Cursor steht' },

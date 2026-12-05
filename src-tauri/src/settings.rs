@@ -38,6 +38,10 @@ pub struct Settings {
     pub window_state: WindowState,
     /// Inter-character delay in milliseconds for autotype (0 = no delay).
     pub autotype_delay_ms: u64,
+    /// "Auto-type method" (TASK-59): `"type"`, character by character (autotype.rs), or
+    /// `"paste"`, through the clipboard with Ctrl+V (`crate::paste`). Anything else types, and so
+    /// does a settings file without this field (0.3.8 and older).
+    pub autotype_method: String,
     pub sort_mode: String,
     pub sort_direction: String,
     /// "Clear the clipboard after copying an encrypted snippet": seconds after the copy, 0 for
@@ -61,6 +65,7 @@ impl Default for Settings {
             language: "".to_string(),
             window_state: WindowState::default(),
             autotype_delay_ms: 1,
+            autotype_method: crate::paste::METHOD_TYPE.to_string(),
             sort_mode: "modified".to_string(),
             sort_direction: "desc".to_string(),
             clear_clipboard_after_secs: crate::secret_clipboard::DEFAULT_CLEAR_AFTER_SECS,
@@ -979,6 +984,45 @@ mod tests {
         save_settings_to_path(&s, &path).unwrap();
         let json = std::fs::read_to_string(&path).unwrap();
         assert!(json.contains(r#""allow_encrypted_copy": true"#), "{json}");
+        assert_eq!(load_settings_from_path(&path).unwrap(), s);
+    }
+
+    // === Auto-type method: typed by default, pasted on choice (TASK-59) ===
+
+    #[test]
+    fn test_default_autotype_method_types() {
+        assert_eq!(Settings::default().autotype_method, "type");
+    }
+
+    /// Settings files written before this setting existed (0.3.8, and with the settings of
+    /// TASK-58 and TASK-60): auto-type types, and the other settings are read as they are.
+    #[test]
+    fn test_settings_file_without_autotype_method_types() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("settings.json");
+        for json in [
+            r#"{"theme": "light", "autotype_delay_ms": 5, "sort_mode": "alphabetical"}"#,
+            r#"{"theme":"light","clear_clipboard_after_secs":300,"allow_encrypted_copy":true}"#,
+        ] {
+            std::fs::write(&path, json).unwrap();
+            let s = load_settings_from_path(&path).unwrap();
+            assert_eq!(s.autotype_method, "type", "{json}");
+            assert_eq!(s.theme, "light", "{json}");
+        }
+        assert!(load_settings_from_path(&path).unwrap().allow_encrypted_copy);
+    }
+
+    #[test]
+    fn test_settings_roundtrip_with_autotype_by_pasting() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("settings.json");
+        let s = Settings {
+            autotype_method: "paste".to_string(),
+            ..Default::default()
+        };
+        save_settings_to_path(&s, &path).unwrap();
+        let json = std::fs::read_to_string(&path).unwrap();
+        assert!(json.contains(r#""autotype_method": "paste""#), "{json}");
         assert_eq!(load_settings_from_path(&path).unwrap(), s);
     }
 }

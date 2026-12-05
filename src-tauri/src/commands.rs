@@ -44,6 +44,8 @@ pub struct AppState {
     pub keyboard_layouts: crate::keyboard_layouts::InstalledLayouts,
     /// The clipboard copies of encrypted snippets and their clearing (TASK-58).
     pub secret_copies: std::sync::Arc<SecretCopies<SystemClipboard>>,
+    /// Auto-type by pasting through the clipboard (TASK-59).
+    pub paster: crate::paste::Paster,
 }
 
 impl AppState {
@@ -79,14 +81,18 @@ impl AppState {
     pub fn new_for_test() -> Self {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         db::init_db(&conn).unwrap();
+        // Never used by a test: copying goes through `activate_snippet_inner`, auto-type through
+        // `autotype_snippet_inner`. The paster starts no thread until its first paste.
+        let secret_copies =
+            SecretCopies::new(SystemClipboard, crate::secret_clipboard::Timing::APP);
         AppState {
             conn: Mutex::new(conn),
             settings: Mutex::new(crate::settings::Settings::default()),
             pending_notification: Mutex::new(None),
             close_confirmation_pending: AtomicBool::new(false),
             keyboard_layouts: Default::default(),
-            // Never used by a test: copying goes through `activate_snippet_inner`.
-            secret_copies: SecretCopies::new(SystemClipboard, crate::secret_clipboard::Timing::APP),
+            paster: crate::paste::Paster::new(std::sync::Arc::clone(&secret_copies)),
+            secret_copies,
         }
     }
 }
@@ -426,40 +432,83 @@ pub fn activate_snippet_inner(
     }
 }
 
+/// The steps of auto-type outside the app: in Windows for the Tauri command, written down by the
+/// tests.
+pub trait AutotypeSteps {
+    /// The app window hides, and the program to type into gets the keyboard back.
+    fn hide(&mut self);
+    /// Types `text` character by character (autotype.rs).
+    fn type_text(&mut self, text: &str) -> Result<(), String>;
+    /// Pastes `text` through the clipboard (`crate::paste`); `secret`: the text of an encrypted
+    /// snippet.
+    fn paste_text(&mut self, text: &str, secret: bool) -> crate::paste::PasteOutcome;
+    /// The Windows error sound.
+    fn alert(&mut self);
+}
+
+/// The settings of one auto-type: how it puts the snippet in (`crate::paste::AutotypeChoice`),
+/// and the pause between typed characters. Settings that cannot be read (a poisoned lock) type,
+/// without a pause.
+pub fn autotype_settings(
+    settings: &Mutex<crate::settings::Settings>,
+) -> (crate::paste::AutotypeChoice, u64) {
+    use crate::paste::{AutotypeChoice, Method};
+    settings
+        .lock()
+        .map(|s| {
+            let choice = AutotypeChoice {
+                method: Method::from_setting(&s.autotype_method),
+                encrypted_copy_allowed: s.allow_encrypted_copy,
+            };
+            (choice, s.autotype_delay_ms)
+        })
+        .unwrap_or((AutotypeChoice::TYPE, 0))
+}
+
 /// Auto-type of one snippet, apart from the Tauri command so that it can be tested. Reads the
-/// snippet (`password` decrypts an encrypted one), then calls `hide` (the app window hides, and the
-/// program to type into gets the keyboard back), then `type_text` types the text.
+/// snippet (`password` decrypts an encrypted one), then the window hides (`steps.hide`), then
+/// the text is typed, or pasted when `choice` says so (TASK-59): in paste mode, an encrypted
+/// snippet only while copying encrypted snippets is allowed. A paste that cannot borrow the
+/// clipboard as it is (`PasteOutcome::TypeInstead`) types the text instead.
 ///
-/// A failure before `hide` (the database, a wrong password, damage) is shown in the window, which
-/// is still on screen. A failure of the typing comes after the window has hidden, where a message
-/// is neither seen nor read by a screen reader: `alert` (the Windows error sound) then tells the
-/// user (TASK-42). The error is returned as it is either way. The text is erased from memory
-/// before returning, and no error holds any of it.
+/// A failure before the window hides (the database, a wrong password, damage) is shown in the
+/// window, which is still on screen. A failure of the typing or the paste comes after the window
+/// has hidden, where a message is neither seen nor read by a screen reader: `steps.alert` (the
+/// Windows error sound) then tells the user (TASK-42). The error is returned as it is either
+/// way. The text is erased from memory before returning, and no error holds any of it.
 pub fn autotype_snippet_inner(
     conn: &Mutex<Connection>,
     id: i64,
     password: &str,
-    hide: impl FnOnce(),
-    type_text: impl FnOnce(&str) -> Result<(), String>,
-    alert: impl FnOnce(),
+    choice: crate::paste::AutotypeChoice,
+    steps: &mut impl AutotypeSteps,
 ) -> Result<(), String> {
+    use crate::paste::PasteOutcome;
     use zeroize::Zeroize;
 
-    let plaintext = {
+    let (plaintext, encrypted) = {
         let conn = conn.lock().map_err(|e| e.to_string())?;
-        let content = activate_snippet_get_content(&conn, id, password)?;
+        let content = snippet_plaintext(&conn, id, password)?;
         db::touch_last_used(&conn, id).ok();
         content
     };
     // Plaintext (Zeroizing<Vec<u8>>) is erased when it drops at the end.
     let mut text = plaintext_to_string(&plaintext)?;
 
-    hide();
-    let result = type_text(&text);
+    steps.hide();
+    let result = if choice.pastes(encrypted) {
+        match steps.paste_text(&text, encrypted) {
+            PasteOutcome::Pasted => Ok(()),
+            PasteOutcome::TypeInstead(_) => steps.type_text(&text),
+            PasteOutcome::Failed(e) => Err(e),
+        }
+    } else {
+        steps.type_text(&text)
+    };
     // Erased before returning; dropping it would erase it too, but be explicit.
     text.zeroize();
     if result.is_err() {
-        alert();
+        steps.alert();
     }
     result
 }
@@ -719,6 +768,37 @@ pub mod tauri_commands {
     /// Delay before typing to let the target app regain focus after window.hide().
     const FOCUS_DELAY_MS: u64 = 150;
 
+    /// The steps of auto-type in Windows.
+    #[cfg(target_os = "windows")]
+    struct WindowsSteps<'a> {
+        window: &'a Window,
+        paster: &'a crate::paste::Paster,
+        /// The user-configured inter-character delay.
+        delay_ms: u64,
+    }
+
+    #[cfg(target_os = "windows")]
+    impl AutotypeSteps for WindowsSteps<'_> {
+        fn hide(&mut self) {
+            // Hide window so the target app receives focus.
+            let _ = self.window.hide();
+            std::thread::sleep(std::time::Duration::from_millis(FOCUS_DELAY_MS));
+        }
+
+        fn type_text(&mut self, text: &str) -> Result<(), String> {
+            // Type the text via PostMessage (primary) or SendInput (fallback).
+            crate::autotype::win::send_unicode_text(text, self.delay_ms)
+        }
+
+        fn paste_text(&mut self, text: &str, secret: bool) -> crate::paste::PasteOutcome {
+            self.paster.paste(text, secret)
+        }
+
+        fn alert(&mut self) {
+            crate::autotype::win::error_sound();
+        }
+    }
+
     #[cfg(target_os = "windows")]
     #[tauri::command]
     pub fn autotype_snippet(
@@ -727,27 +807,13 @@ pub mod tauri_commands {
         window: Window,
         state: State<AppState>,
     ) -> Result<(), String> {
-        autotype_snippet_inner(
-            &state.conn,
-            id,
-            &password,
-            || {
-                // Hide window so the target app receives focus.
-                let _ = window.hide();
-                std::thread::sleep(std::time::Duration::from_millis(FOCUS_DELAY_MS));
-            },
-            |text| {
-                // Read user-configured inter-character delay.
-                let delay_ms = state
-                    .settings
-                    .lock()
-                    .map(|s| s.autotype_delay_ms)
-                    .unwrap_or(0);
-                // Type the text via PostMessage (primary) or SendInput (fallback).
-                crate::autotype::win::send_unicode_text(text, delay_ms)
-            },
-            crate::autotype::win::error_sound,
-        )
+        let (choice, delay_ms) = autotype_settings(&state.settings);
+        let mut steps = WindowsSteps {
+            window: &window,
+            paster: &state.paster,
+            delay_ms,
+        };
+        autotype_snippet_inner(&state.conn, id, &password, choice, &mut steps)
         // IPC response: Ok(()) or Err(...) — plaintext NEVER in the response.
     }
 
@@ -2045,26 +2111,68 @@ mod tests {
 
     // ── Auto-type: the window hides first; a failure after that plays the error sound (TASK-42) ──
 
-    /// What `autotype_snippet_inner` did, in order: "hide", "type:<text>", "alert".
+    /// Writes down the steps of `autotype_snippet_inner`, in order: "hide", "type:<text>",
+    /// "paste:<text>" or "paste secret:<text>", "alert". `typing` and `pasting` are what the
+    /// typing and the paste answer.
+    struct RecordedSteps {
+        steps: Vec<String>,
+        typing: Result<(), String>,
+        pasting: crate::paste::PasteOutcome,
+    }
+
+    impl AutotypeSteps for RecordedSteps {
+        fn hide(&mut self) {
+            self.steps.push("hide".to_string());
+        }
+
+        fn type_text(&mut self, text: &str) -> Result<(), String> {
+            self.steps.push(format!("type:{text}"));
+            self.typing.clone()
+        }
+
+        fn paste_text(&mut self, text: &str, secret: bool) -> crate::paste::PasteOutcome {
+            let way = if secret { "paste secret" } else { "paste" };
+            self.steps.push(format!("{way}:{text}"));
+            self.pasting.clone()
+        }
+
+        fn alert(&mut self) {
+            self.steps.push("alert".to_string());
+        }
+    }
+
+    /// Auto-type with the default settings: typed character by character.
     fn run_autotype(
         state: &AppState,
         id: i64,
         password: &str,
         typing: Result<(), String>,
     ) -> (Result<(), String>, Vec<String>) {
-        let steps = std::cell::RefCell::new(Vec::new());
-        let result = autotype_snippet_inner(
-            &state.conn,
+        run_autotype_with(
+            state,
             id,
             password,
-            || steps.borrow_mut().push("hide".to_string()),
-            |text: &str| {
-                steps.borrow_mut().push(format!("type:{text}"));
-                typing
-            },
-            || steps.borrow_mut().push("alert".to_string()),
-        );
-        (result, steps.into_inner())
+            crate::paste::AutotypeChoice::TYPE,
+            typing,
+            crate::paste::PasteOutcome::Pasted,
+        )
+    }
+
+    fn run_autotype_with(
+        state: &AppState,
+        id: i64,
+        password: &str,
+        choice: crate::paste::AutotypeChoice,
+        typing: Result<(), String>,
+        pasting: crate::paste::PasteOutcome,
+    ) -> (Result<(), String>, Vec<String>) {
+        let mut steps = RecordedSteps {
+            steps: Vec::new(),
+            typing,
+            pasting,
+        };
+        let result = autotype_snippet_inner(&state.conn, id, password, choice, &mut steps);
+        (result, steps.steps)
     }
 
     /// One of the errors of the typing itself (autotype.rs), after the window has hidden.
@@ -2173,6 +2281,213 @@ mod tests {
         let (result, steps) = run_autotype(&state, id, "", Ok(()));
         assert_eq!(result, Ok(()));
         assert_eq!(steps, ["hide", "type:Привіт"]);
+    }
+
+    // ── Auto-type by pasting through the clipboard (TASK-59) ──
+
+    fn pasting(encrypted_copy_allowed: bool) -> crate::paste::AutotypeChoice {
+        crate::paste::AutotypeChoice {
+            method: crate::paste::Method::Paste,
+            encrypted_copy_allowed,
+        }
+    }
+
+    /// A plain snippet and an encrypted one ("секрет 456", password "pass-42").
+    fn plain_and_encrypted(state: &AppState) -> (i64, i64) {
+        let conn = state.conn.lock().unwrap();
+        let plain = create_snippet_inner(&conn, "Привітання", "Привіт\nсвіт", "").unwrap();
+        let secret = create_snippet_inner(&conn, "Таємниця", "секрет 456", "pass-42").unwrap();
+        (plain, secret)
+    }
+
+    #[test]
+    fn test_paste_mode_pastes_a_plain_snippet_after_hiding() {
+        let state = AppState::new_for_test();
+        let (plain, _) = plain_and_encrypted(&state);
+        for allowed in [false, true] {
+            let (result, steps) = run_autotype_with(
+                &state,
+                plain,
+                "",
+                pasting(allowed),
+                Ok(()),
+                crate::paste::PasteOutcome::Pasted,
+            );
+            assert_eq!(result, Ok(()));
+            assert_eq!(steps, ["hide", "paste:Привіт\nсвіт"]);
+        }
+    }
+
+    /// The user's decision for TASK-59: the text of an encrypted snippet reaches the clipboard
+    /// only while copying encrypted snippets is allowed (TASK-60); otherwise it is typed.
+    #[test]
+    fn test_paste_mode_types_an_encrypted_snippet_unless_copying_it_is_allowed() {
+        let state = AppState::new_for_test();
+        let (_, secret) = plain_and_encrypted(&state);
+        let run = |allowed| {
+            run_autotype_with(
+                &state,
+                secret,
+                "pass-42",
+                pasting(allowed),
+                Ok(()),
+                crate::paste::PasteOutcome::Pasted,
+            )
+        };
+        let (result, steps) = run(false);
+        assert_eq!(result, Ok(()));
+        assert_eq!(steps, ["hide", "type:секрет 456"]);
+
+        let (result, steps) = run(true);
+        assert_eq!(result, Ok(()));
+        assert_eq!(steps, ["hide", "paste secret:секрет 456"]);
+    }
+
+    /// Type mode types everything, whatever copying encrypted snippets is set to.
+    #[test]
+    fn test_type_mode_never_pastes() {
+        let state = AppState::new_for_test();
+        let (plain, secret) = plain_and_encrypted(&state);
+        let choice = crate::paste::AutotypeChoice {
+            method: crate::paste::Method::Type,
+            encrypted_copy_allowed: true,
+        };
+        for (id, password, text) in [
+            (plain, "", "Привіт\nсвіт"),
+            (secret, "pass-42", "секрет 456"),
+        ] {
+            let (result, steps) = run_autotype_with(
+                &state,
+                id,
+                password,
+                choice,
+                Ok(()),
+                crate::paste::PasteOutcome::Pasted,
+            );
+            assert_eq!(result, Ok(()));
+            assert_eq!(steps, ["hide".to_string(), format!("type:{text}")]);
+        }
+    }
+
+    /// A paste that cannot borrow the clipboard as it is leaves it alone, and the snippet is typed
+    /// instead; a failure of that typing sounds as any typing failure.
+    #[test]
+    fn test_paste_that_cannot_borrow_the_clipboard_types_instead() {
+        use crate::paste::{PasteOutcome, TypeReason};
+        let state = AppState::new_for_test();
+        let (plain, _) = plain_and_encrypted(&state);
+        let instead = PasteOutcome::TypeInstead(TypeReason::SecretContent);
+        let (result, steps) =
+            run_autotype_with(&state, plain, "", pasting(false), Ok(()), instead.clone());
+        assert_eq!(result, Ok(()));
+        assert_eq!(steps, ["hide", "paste:Привіт\nсвіт", "type:Привіт\nсвіт"]);
+
+        let (result, steps) = run_autotype_with(
+            &state,
+            plain,
+            "",
+            pasting(false),
+            Err(TYPING_FAILED.to_string()),
+            instead,
+        );
+        assert_eq!(result.unwrap_err(), TYPING_FAILED);
+        assert_eq!(
+            steps,
+            ["hide", "paste:Привіт\nсвіт", "type:Привіт\nсвіт", "alert"]
+        );
+    }
+
+    /// A paste that fails after the window has hidden plays the error sound, and nothing is typed:
+    /// the text may have reached the program already.
+    #[test]
+    fn test_failed_paste_plays_the_error_sound() {
+        let state = AppState::new_for_test();
+        let (_, secret) = plain_and_encrypted(&state);
+        let failed = crate::paste::PasteOutcome::Failed(crate::paste::NOT_RESTORED.to_string());
+        let (result, steps) =
+            run_autotype_with(&state, secret, "pass-42", pasting(true), Ok(()), failed);
+        let err = result.unwrap_err();
+        assert_eq!(err, crate::paste::NOT_RESTORED);
+        assert!(!err.contains("секрет") && !err.contains("pass-42"), "{err}");
+        assert_eq!(steps, ["hide", "paste secret:секрет 456", "alert"]);
+    }
+
+    /// In paste mode too, failures before the window hides are shown in the window: no hiding, no
+    /// paste, no sound.
+    #[test]
+    fn test_paste_mode_failure_before_hiding_keeps_the_window() {
+        let state = AppState::new_for_test();
+        let (plain, secret) = plain_and_encrypted(&state);
+        let (result, steps) = run_autotype_with(
+            &state,
+            secret,
+            "wrong",
+            pasting(true),
+            Ok(()),
+            crate::paste::PasteOutcome::Pasted,
+        );
+        assert_eq!(result.unwrap_err(), crypto::WRONG_PASSWORD);
+        assert!(steps.is_empty(), "{steps:?}");
+
+        let (result, steps) = run_autotype_with(
+            &state,
+            plain + 100,
+            "",
+            pasting(true),
+            Ok(()),
+            crate::paste::PasteOutcome::Pasted,
+        );
+        assert_eq!(result.unwrap_err(), "Query returned no rows");
+        assert!(steps.is_empty(), "{steps:?}");
+    }
+
+    #[test]
+    fn test_autotype_settings_read_the_method_copying_and_delay() {
+        use crate::paste::{AutotypeChoice, Method};
+        let settings = Mutex::new(crate::settings::Settings::default());
+        assert_eq!(autotype_settings(&settings), (AutotypeChoice::TYPE, 1));
+
+        {
+            let mut s = settings.lock().unwrap();
+            s.autotype_method = "paste".to_string();
+            s.allow_encrypted_copy = true;
+            s.autotype_delay_ms = 30;
+        }
+        assert_eq!(
+            autotype_settings(&settings),
+            (
+                AutotypeChoice {
+                    method: Method::Paste,
+                    encrypted_copy_allowed: true
+                },
+                30
+            )
+        );
+
+        // A value the app never writes types.
+        settings.lock().unwrap().autotype_method = "clipboard".to_string();
+        assert_eq!(autotype_settings(&settings).0.method, Method::Type);
+    }
+
+    /// Settings that cannot be read type, without a pause.
+    #[test]
+    fn test_autotype_settings_type_when_the_settings_cannot_be_read() {
+        let settings = std::sync::Arc::new(Mutex::new(crate::settings::Settings {
+            autotype_method: "paste".to_string(),
+            allow_encrypted_copy: true,
+            ..Default::default()
+        }));
+        let held = std::sync::Arc::clone(&settings);
+        let _ = std::thread::spawn(move || {
+            let _guard = held.lock().unwrap();
+            panic!("a thread that fails while it holds the settings");
+        })
+        .join();
+        assert!(settings.is_poisoned());
+        assert_eq!(
+            autotype_settings(&settings),
+            (crate::paste::AutotypeChoice::TYPE, 0)
+        );
     }
 
     // ── Enter: an encrypted snippet goes to the clipboard marked and is cleared later (TASK-58) ──

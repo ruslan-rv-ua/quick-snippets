@@ -21,6 +21,10 @@
 //! copied something since, and that is left alone. A clipboard that another program holds open,
 //! or that gives no count (no access, for example), is tried again with growing pauses for as long
 //! as the app runs. At quit a clearing that still waits is done at once (`clear_now`).
+//!
+//! The paste of auto-type (TASK-59, `crate::paste`) writes the same marks with the helpers of
+//! `system`, and leaves the text of an encrypted snippet that it could not take back out of the
+//! clipboard to this clearing (`clear_soon`).
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -155,7 +159,23 @@ impl<C: SecretClipboard> SecretCopies<C> {
         // the new clearing.
         let mut state = self.lock();
         let seq = self.clipboard.write(text)?;
-        state.pending = match (seq, clear_after) {
+        self.schedule(&mut state, seq, clear_after);
+        Ok(())
+    }
+
+    /// Clears a copy that is in the clipboard already, the one the clipboard's sequence number
+    /// `seq` stands for, as soon as the clipboard lets it, tried again like any clearing. For the
+    /// text of an encrypted snippet that a paste of auto-type could not take back (TASK-59,
+    /// `crate::paste`). A waiting clearing is dropped: the clipboard no longer holds its copy.
+    pub fn clear_soon(self: &Arc<Self>, seq: u32) {
+        let mut state = self.lock();
+        self.schedule(&mut state, Some(seq), Some(Duration::ZERO));
+    }
+
+    /// Makes the clearing of the copy with sequence number `seq` wait for `after` in place of
+    /// any earlier one; no clearing without a number or with `after` `None` (never).
+    fn schedule(self: &Arc<Self>, state: &mut State, seq: Option<u32>, after: Option<Duration>) {
+        state.pending = match (seq, after) {
             (Some(seq), Some(after)) => Some(Pending {
                 seq,
                 due: Instant::now() + after,
@@ -167,7 +187,6 @@ impl<C: SecretClipboard> SecretCopies<C> {
             state.worker = self.start_worker();
         }
         self.changed.notify_all();
-        Ok(())
     }
 
     /// Starts the worker thread. `false` when Windows refuses a thread: the copy then waits for
@@ -229,7 +248,7 @@ impl<C: SecretClipboard> SecretCopies<C> {
 impl<C: SecretClipboard> SecretCopies<C> {
     /// Waits until no clearing waits and the worker thread has ended; after 10 s the test fails
     /// instead of hanging.
-    fn wait_until_idle(&self) {
+    pub(crate) fn wait_until_idle(&self) {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             {
@@ -246,11 +265,13 @@ impl<C: SecretClipboard> SecretCopies<C> {
 
 pub use system::SystemClipboard;
 
+/// The clipboard of Windows: `SystemClipboard`, and the helpers it shares with the paste of
+/// auto-type (TASK-59, `crate::paste`).
 #[cfg(target_os = "windows")]
-mod system {
+pub(crate) mod system {
     use super::{ClearOutcome, SecretClipboard, SECRET_MARKS};
     use std::time::Duration;
-    use windows_sys::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
+    use windows_sys::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
         OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
@@ -275,16 +296,22 @@ mod system {
     /// The clipboard of the window station the app runs in: the user's clipboard.
     pub struct SystemClipboard;
 
-    /// The clipboard, opened by this thread without an owner window (as arboard opens it); closed
-    /// when dropped.
-    struct Opened;
+    /// The clipboard, opened by this thread; closed when dropped.
+    pub(crate) struct Opened;
 
     impl Opened {
-        /// Opens the clipboard; `tries` times, `pause` apart, while another program holds it.
+        /// Opens the clipboard once. `owner` is the window that owns what this opening writes,
+        /// 0 for none (as arboard opens it). `None` while another program holds it open.
+        pub(crate) fn try_open(owner: HWND) -> Option<Opened> {
+            (unsafe { OpenClipboard(owner) } != 0).then_some(Opened)
+        }
+
+        /// Opens the clipboard without a window; `tries` times, `pause` apart, while another
+        /// program holds it.
         fn open(tries: u32, pause: Duration) -> Option<Opened> {
             for attempt in 1..=tries {
-                if unsafe { OpenClipboard(0) } != 0 {
-                    return Some(Opened);
+                if let Some(opened) = Opened::try_open(0) {
+                    return Some(opened);
                 }
                 if attempt < tries {
                     std::thread::sleep(pause);
@@ -302,7 +329,7 @@ mod system {
 
     /// The number of the clipboard format called `name`; the first program that asks for a name
     /// registers it.
-    fn format_id(name: &str) -> Result<u32, String> {
+    pub(crate) fn format_id(name: &str) -> Result<u32, String> {
         let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
         match unsafe { RegisterClipboardFormatW(wide.as_ptr()) } {
             0 => Err(format!(
@@ -313,9 +340,21 @@ mod system {
         }
     }
 
+    /// The numbers of the formats of the `SECRET_MARKS`, in their order.
+    pub(crate) fn mark_ids() -> Result<[u32; SECRET_MARKS.len()], String> {
+        let mut marks = [0u32; SECRET_MARKS.len()];
+        for (id, name) in marks.iter_mut().zip(SECRET_MARKS) {
+            *id = format_id(name)?;
+        }
+        Ok(marks)
+    }
+
     /// A new movable block of global memory, the form the clipboard takes, of `size` bytes that
     /// `fill` writes.
-    fn global_block(size: usize, fill: impl FnOnce(&mut [u8])) -> Result<HGLOBAL, String> {
+    pub(crate) fn global_block(
+        size: usize,
+        fill: impl FnOnce(&mut [u8]),
+    ) -> Result<HGLOBAL, String> {
         unsafe {
             let block = GlobalAlloc(GMEM_MOVEABLE, size);
             if block.is_null() {
@@ -351,7 +390,7 @@ mod system {
 
     /// Hands `block` to the opened clipboard as `format`; from then on it belongs to Windows. A
     /// block the clipboard refuses is erased and freed here.
-    fn set(format: u32, block: HGLOBAL) -> Result<(), String> {
+    pub(crate) fn set(format: u32, block: HGLOBAL) -> Result<(), String> {
         if unsafe { SetClipboardData(format, block as HANDLE) } != 0 {
             return Ok(());
         }
@@ -376,10 +415,16 @@ mod system {
         written
     }
 
-    fn put_into_empty(marks: &[u32], text: &str) -> Result<(), String> {
+    /// Writes `marks` into the opened clipboard, each with a DWORD of 0 as its data.
+    pub(crate) fn put_marks(marks: &[u32]) -> Result<(), String> {
         for &mark in marks {
             set(mark, global_block(4, |data| data.fill(0))?)?;
         }
+        Ok(())
+    }
+
+    fn put_into_empty(marks: &[u32], text: &str) -> Result<(), String> {
+        put_marks(marks)?;
         // Encoded straight into the clipboard's block: no other copy of the text is left behind.
         let units = text.encode_utf16().count() + 1;
         let block = global_block(units * 2, |data| {
@@ -407,10 +452,7 @@ mod system {
 
     impl SecretClipboard for SystemClipboard {
         fn write(&self, text: &str) -> Result<Option<u32>, String> {
-            let mut marks = [0u32; SECRET_MARKS.len()];
-            for (id, name) in marks.iter_mut().zip(SECRET_MARKS) {
-                *id = format_id(name)?;
-            }
+            let marks = mark_ids()?;
             let opened =
                 Opened::open(OPEN_TRIES, OPEN_PAUSE).ok_or_else(|| CLIPBOARD_BUSY.to_string())?;
             let written = put(&marks, text);
@@ -453,178 +495,10 @@ mod system {
     mod tests {
         use super::super::{SecretCopies, Timing};
         use super::*;
-        use std::sync::{Mutex, MutexGuard};
-        use windows_sys::Win32::System::DataExchange::{EnumClipboardFormats, GetClipboardData};
-        use windows_sys::Win32::System::StationsAndDesktops::{
-            CloseWindowStation, CreateWindowStationW, GetProcessWindowStation,
-            GetUserObjectInformationW, SetProcessWindowStation, HWINSTA, UOI_NAME,
+        use crate::test_window_station::{
+            copy_text_as_another_program, data_in_clipboard, formats_in_clipboard,
+            text_in_clipboard, PrivateWindowStation,
         };
-
-        /// All access rights to a window station.
-        const WINSTA_ALL_ACCESS: u32 = 0x37F;
-
-        /// The interactive window station: the user's clipboard is the one of this window
-        /// station.
-        const USER_WINDOW_STATION: &str = "WinSta0";
-
-        static ONE_STATION_AT_A_TIME: Mutex<()> = Mutex::new(());
-
-        /// Moves this process, while it lives, to the window station that Windows keeps for the
-        /// programs of this logon session that have no desktop (`Service-0x…$`; a program of the
-        /// user may not create a window station with a name of its own). Every window station
-        /// has a clipboard of its own, and the user's is the one of `WinSta0`: the tests write to
-        /// the other one and empty it again, never the user's. When dropped, the process goes
-        /// back to its own window station. Tests that start worker threads run them to the end
-        /// before they drop it.
-        struct PrivateWindowStation {
-            original: HWINSTA,
-            own: HWINSTA,
-            /// Set once the checks have shown that the process is out of the user's window
-            /// station.
-            checked: bool,
-            _one_at_a_time: MutexGuard<'static, ()>,
-        }
-
-        /// The name of a window station.
-        fn station_name(station: HWINSTA) -> String {
-            let mut name = [0u16; 256];
-            let mut needed = 0u32;
-            let read = unsafe {
-                GetUserObjectInformationW(
-                    station,
-                    UOI_NAME,
-                    name.as_mut_ptr().cast(),
-                    std::mem::size_of_val(&name) as u32,
-                    &mut needed,
-                )
-            };
-            assert_ne!(
-                read,
-                0,
-                "GetUserObjectInformationW failed: {}",
-                std::io::Error::last_os_error()
-            );
-            let end = name
-                .iter()
-                .position(|&unit| unit == 0)
-                .unwrap_or(name.len());
-            String::from_utf16_lossy(&name[..end])
-        }
-
-        impl PrivateWindowStation {
-            fn enter() -> Self {
-                let one_at_a_time = ONE_STATION_AT_A_TIME
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                let original = unsafe { GetProcessWindowStation() };
-                // Without a name: the window station of this logon session's programs without
-                // a desktop, which the first program that asks creates.
-                let own = unsafe {
-                    CreateWindowStationW(std::ptr::null(), 0, WINSTA_ALL_ACCESS, std::ptr::null())
-                };
-                assert_ne!(
-                    own,
-                    0,
-                    "CreateWindowStationW failed: {}",
-                    std::io::Error::last_os_error()
-                );
-                // From here on a failing check moves the process back (Drop).
-                let mut station = PrivateWindowStation {
-                    original,
-                    own,
-                    checked: false,
-                    _one_at_a_time: one_at_a_time,
-                };
-                assert_ne!(
-                    unsafe { SetProcessWindowStation(own) },
-                    0,
-                    "SetProcessWindowStation failed: {}",
-                    std::io::Error::last_os_error()
-                );
-                // Checked before anything is written. The clipboard is the one of the process's
-                // window station, whatever this thread did before (measured in TASK-58).
-                assert_eq!(unsafe { GetProcessWindowStation() }, own);
-                let name = station_name(own);
-                assert!(
-                    !name.eq_ignore_ascii_case(USER_WINDOW_STATION),
-                    "{name}: the user's window station, no test writes to its clipboard"
-                );
-                station.checked = true;
-                station
-            }
-        }
-
-        impl Drop for PrivateWindowStation {
-            fn drop(&mut self) {
-                unsafe {
-                    // Nothing of a test stays in that clipboard.
-                    if self.checked && OpenClipboard(0) != 0 {
-                        EmptyClipboard();
-                        CloseClipboard();
-                    }
-                    SetProcessWindowStation(self.original);
-                    CloseWindowStation(self.own);
-                }
-            }
-        }
-
-        fn mark_ids() -> Vec<u32> {
-            SECRET_MARKS
-                .into_iter()
-                .map(|name| format_id(name).unwrap())
-                .collect()
-        }
-
-        /// The formats in the clipboard, in the order they were written; the forms Windows makes
-        /// of the text come after them.
-        fn formats_in_clipboard() -> Vec<u32> {
-            let _opened = Opened::open(1, Duration::ZERO).expect("the clipboard opens");
-            let mut formats = Vec::new();
-            let mut format = 0;
-            loop {
-                format = unsafe { EnumClipboardFormats(format) };
-                if format == 0 {
-                    return formats;
-                }
-                formats.push(format);
-            }
-        }
-
-        /// The data of `format` in the clipboard, as bytes; `None` without such data.
-        fn data_in_clipboard(format: u32) -> Option<Vec<u8>> {
-            let _opened = Opened::open(1, Duration::ZERO).expect("the clipboard opens");
-            unsafe {
-                let handle = GetClipboardData(format);
-                if handle == 0 {
-                    return None;
-                }
-                let block = handle as HGLOBAL;
-                let size = GlobalSize(block);
-                let data = GlobalLock(block).cast::<u8>();
-                assert!(!data.is_null(), "GlobalLock failed");
-                let bytes = std::slice::from_raw_parts(data, size).to_vec();
-                GlobalUnlock(block);
-                Some(bytes)
-            }
-        }
-
-        fn text_in_clipboard() -> Option<String> {
-            let bytes = data_in_clipboard(CF_UNICODETEXT)?;
-            let units: Vec<u16> = bytes
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&pair| u16::from_le_bytes(pair))
-                .take_while(|&unit| unit != 0)
-                .collect();
-            Some(String::from_utf16(&units).expect("UTF-16"))
-        }
-
-        /// What another program does when it copies `text`: the clipboard holds only that text.
-        fn copy_as_another_program(text: &str) {
-            let _opened = Opened::open(1, Duration::ZERO).expect("the clipboard opens");
-            put(&[], text).unwrap();
-        }
 
         /// Two lines with Cyrillic letters, an emoji (two UTF-16 units) and a tab.
         const SECRET: &str = "Пароль: секрет 456 😀\r\nдругий рядок\tкінець";
@@ -638,7 +512,7 @@ mod system {
                 .expect("the clipboard holds the copy");
             assert_eq!(unsafe { GetClipboardSequenceNumber() }, seq);
 
-            let marks = mark_ids();
+            let marks = mark_ids().unwrap();
             let formats = formats_in_clipboard();
             assert_eq!(
                 formats[..5],
@@ -684,7 +558,7 @@ mod system {
         fn test_clear_leaves_a_later_copy_of_another_program_alone() {
             let _station = PrivateWindowStation::enter();
             let seq = SystemClipboard.write(SECRET).unwrap().unwrap();
-            copy_as_another_program("інший текст");
+            copy_text_as_another_program("інший текст");
             assert_eq!(
                 SystemClipboard.clear_if_unchanged(seq),
                 ClearOutcome::Changed
@@ -1006,6 +880,55 @@ mod tests {
                 "write:другий",
                 "clear:Cleared"
             ]
+        );
+    }
+
+    // ── A copy already in the clipboard: the text of a paste that could not be taken back ──
+
+    #[test]
+    fn test_clear_soon_empties_the_clipboard_at_once_and_tries_a_busy_one_again() {
+        let (clipboard, copies) = fixture();
+        // Written by the paste of auto-type, not by `copy`.
+        clipboard.copy_elsewhere("секрет");
+        let seq = clipboard.memory().seq;
+        clipboard.memory().busy = 2;
+        copies.clear_soon(seq);
+        copies.wait_until_idle();
+        assert_eq!(clipboard.text(), None);
+        assert_eq!(
+            clipboard.steps(),
+            ["other:секрет", "clear:Busy", "clear:Busy", "clear:Cleared"]
+        );
+    }
+
+    #[test]
+    fn test_clear_soon_leaves_a_later_copy_alone() {
+        let (clipboard, copies) = fixture();
+        clipboard.copy_elsewhere("секрет");
+        let seq = clipboard.memory().seq;
+        clipboard.copy_elsewhere("інше");
+        copies.clear_soon(seq);
+        copies.wait_until_idle();
+        assert_eq!(clipboard.text().as_deref(), Some("інше"));
+        assert_eq!(
+            clipboard.steps(),
+            ["other:секрет", "other:інше", "clear:Changed"]
+        );
+    }
+
+    /// The paste's text takes the place of an earlier copy, whose clearing would wait an hour.
+    #[test]
+    fn test_clear_soon_replaces_a_waiting_clearing() {
+        let (clipboard, copies) = fixture();
+        copies.copy("перший", Some(HOUR)).unwrap();
+        clipboard.copy_elsewhere("секрет");
+        let seq = clipboard.memory().seq;
+        copies.clear_soon(seq);
+        copies.wait_until_idle();
+        assert_eq!(clipboard.text(), None);
+        assert_eq!(
+            clipboard.steps(),
+            ["write:перший", "other:секрет", "clear:Cleared"]
         );
     }
 
